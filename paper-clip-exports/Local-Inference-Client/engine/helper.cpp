@@ -1,6 +1,12 @@
 // Pinned llama.cpp C ABI, isolated process; model is read-only inherited fd 3.
 // stdin/stdout are the only application protocol channels. No HTTP server.
 #include "llama.h"
+#include "ggml-backend.h"
+#include <algorithm>
+#include <memory>
+#include <string>
+#include <vector>
+#include <sys/socket.h>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -22,50 +28,216 @@ static bool send(const frame &f,uint32_t op,uint32_t sequence,const char *data,u
     unsigned char h[32];write32(h,1);write32(h+4,op);write64(h+8,f.generation);write64(h+16,f.request);write32(h+24,sequence);write32(h+28,size);
     return fwrite(h,1,32,stdout)==32 && fwrite(data,1,size,stdout)==size && fflush(stdout)==0;
 }
-static void quiet(enum ggml_log_level,const char *,void *) {}
-int main() {
-    llama_log_set(quiet,nullptr);
-    frame f{};
-    if(!receive(f)||f.op!=1||f.sequence!=0||f.size!=4)return 2;
-    uint32_t context=read32(reinterpret_cast<unsigned char *>(f.data));
-    if(context<128||context>2048)return 2;
-    const uint64_t generation=f.generation;
-    FILE *file=fdopen(3,"rb");if(!file)return 2;
-    llama_backend_init();
-    ggml_backend_dev_t cpu_only[]={nullptr};
-    auto mp=llama_model_default_params();mp.n_gpu_layers=0;mp.devices=cpu_only;
-    auto *model=llama_model_load_from_file_ptr(file,mp);fclose(file);
-    if(!model){send(f,6,0,"INVALID_FORMAT",14);return 3;}
-    auto cp=llama_context_default_params();cp.n_ctx=context;cp.n_batch=context;cp.n_threads=4;cp.n_threads_batch=4;cp.offload_kqv=false;cp.op_offload=false;
-    auto *ctx=llama_init_from_model(model,cp);
-    if(!ctx){send(f,6,0,"OUT_OF_MEMORY",13);llama_model_free(model);return 3;}
-    const auto *vocab=llama_model_get_vocab(model);
-    bool okay=send(f,2,0,"",0);
-    while(okay && receive(f)) {
-        if(f.op!=3||f.generation!=generation||f.sequence!=0||f.request==0)break;
-        int count=-llama_tokenize(vocab,f.data,f.size,nullptr,0,true,true);
-        // Reserve output capacity explicitly; never silently truncate context.
-        if(count<=0||uint32_t(count)+64>context){okay=send(f,6,0,"CONTEXT_LIMIT",13);continue;}
-        auto *tokens=static_cast<llama_token *>(malloc(sizeof(llama_token)*count));
-        if(!tokens)break;
-        if(llama_tokenize(vocab,f.data,f.size,tokens,count,true,true)!=count){free(tokens);break;}
-        llama_memory_clear(llama_get_memory(ctx),true);
-        auto batch=llama_batch_get_one(tokens,count);
-        int result=llama_decode(ctx,batch);free(tokens);
-        if(result){okay=send(f,6,0,"ENGINE_CRASH",12);continue;}
-        auto *sampler=llama_sampler_init_greedy();uint32_t sequence=0;bool stop=false;
-        for(int i=0;i<64 && okay;i++) {
-            auto token=llama_sampler_sample(sampler,ctx,-1);
-            if(llama_vocab_is_eog(vocab,token)){stop=true;break;}
-            char piece[4096];int n=llama_token_to_piece(vocab,token,piece,sizeof(piece),0,false);
-            if(n<0||n>int(sizeof(piece))){okay=false;break;}
-            okay=send(f,4,++sequence,piece,n);
-            batch=llama_batch_get_one(&token,1);
-            if(llama_decode(ctx,batch)){okay=false;break;}
-        }
-        llama_sampler_free(sampler);
-        if(okay)okay=send(f,5,sequence,stop?"stop":"length",stop?4:6);
+// Only consume the pinned runtime's layer allocation report. Never relay logs.
+static unsigned offloaded = 0;
+static void observe(ggml_log_level, const char *line, void *) {
+    if (const char *p = strstr(line, "offloaded ")) {
+        unsigned actual, total;
+        if (sscanf(p, "offloaded %u/%u layers to GPU", &actual, &total) == 2 && actual <= total)
+            offloaded = actual;
     }
-    llama_free(ctx);llama_model_free(model);llama_backend_free();
-    return okay?0:4;
+}
+
+static bool error(const frame &f, const char *code) {
+    return send(f, 6, 0, code, strlen(code));
+}
+
+struct request_control {
+    uint64_t request;
+    bool interrupted = false;
+    bool cancelled() {
+        unsigned char buffer[8];
+        while (recv(4, buffer, sizeof(buffer), MSG_DONTWAIT) == 8) {
+            if (read64(buffer) == request) interrupted = true;
+        }
+        return interrupted;
+    }
+};
+
+struct sampling {
+    uint32_t maximum, top_k, seed;
+    float temperature, top_p, repeat;
+    std::vector<std::string> markers;
+
+    bool parse(const frame &f, uint32_t &offset) {
+        if (f.size < 28) return false;
+        const auto *p = reinterpret_cast<const unsigned char *>(f.data);
+        maximum = read32(p);
+        memcpy(&temperature, p + 4, 4);
+        memcpy(&top_p, p + 8, 4);
+        top_k = read32(p + 12);
+        seed = read32(p + 16);
+        memcpy(&repeat, p + 20, 4);
+        uint32_t count = read32(p + 24);
+        if (!(maximum >= 1 && maximum <= 2048 && temperature >= 0 && temperature <= 2 &&
+              top_p > 0 && top_p <= 1 && top_k <= 200 && seed != UINT32_MAX &&
+              repeat >= 0.1f && repeat <= 2 && count <= 4)) return false;
+        offset = 28;
+        while (count--) {
+            if (offset + 4 > f.size) return false;
+            uint32_t n = read32(p + offset);
+            offset += 4;
+            if (!n || n > 128 || offset + n > f.size) return false;
+            markers.emplace_back(f.data + offset, n);
+            offset += n;
+        }
+        return offset < f.size;
+    }
+
+    llama_sampler *chain(const llama_vocab *vocab) const {
+        auto *s = llama_sampler_chain_init(llama_sampler_chain_default_params());
+        if (repeat != 1.0f)
+            llama_sampler_chain_add(s, llama_sampler_init_penalties(llama_vocab_n_tokens(vocab), 64, repeat, 0, 0));
+        if (temperature == 0) {
+            llama_sampler_chain_add(s, llama_sampler_init_greedy());
+        } else {
+            if (top_k) llama_sampler_chain_add(s, llama_sampler_init_top_k(top_k));
+            llama_sampler_chain_add(s, llama_sampler_init_top_p(top_p, 1));
+            llama_sampler_chain_add(s, llama_sampler_init_temp(temperature));
+            llama_sampler_chain_add(s, llama_sampler_init_dist(seed));
+        }
+        return s;
+    }
+
+    // Withhold only the suffix that could still become a stop marker.
+    size_t publishable(const std::string &bytes, bool &stop) const {
+        size_t first = std::string::npos;
+        for (const auto &marker : markers) first = std::min(first, bytes.find(marker));
+        if (first != std::string::npos) {
+            stop = true;
+            return first;
+        }
+        size_t hold = 0;
+        for (const auto &marker : markers) {
+            for (size_t n = std::min(bytes.size(), marker.size() - 1); n > hold; --n) {
+                if (bytes.compare(bytes.size() - n, n, marker, 0, n) == 0) {
+                    hold = n;
+                    break;
+                }
+            }
+        }
+        return bytes.size() - hold;
+    }
+};
+
+static bool generate(const frame &f, llama_context *ctx, const llama_vocab *vocab, uint32_t context) {
+    sampling settings;
+    uint32_t offset;
+    if (!settings.parse(f, offset)) return error(f, "INVALID_SETTINGS");
+    const char *prompt = f.data + offset;
+    const int size = f.size - offset;
+    const int count = -llama_tokenize(vocab, prompt, size, nullptr, 0, true, true);
+    if (count <= 0 || uint32_t(count) + settings.maximum > context) return error(f, "CONTEXT_LIMIT");
+    std::vector<llama_token> tokens(count);
+    if (llama_tokenize(vocab, prompt, size, tokens.data(), count, true, true) != count) return false;
+
+    request_control control{f.request};
+    llama_memory_clear(llama_get_memory(ctx), true);
+    for (int i = 0; i < count && !control.cancelled(); i += 256) {
+        if (llama_decode(ctx, llama_batch_get_one(tokens.data() + i, std::min(count - i, 256))))
+            return error(f, "ENGINE_CRASH");
+    }
+    std::unique_ptr<llama_sampler, decltype(&llama_sampler_free)> sampler(settings.chain(vocab), llama_sampler_free);
+    uint32_t sequence = 0;
+    bool stop = false;
+    std::string pending;
+    while (sequence < settings.maximum && !control.cancelled()) {
+        auto token = llama_sampler_sample(sampler.get(), ctx, -1);
+        if (llama_vocab_is_eog(vocab, token)) {
+            stop = true;
+            break;
+        }
+        char piece[4096];
+        const int n = llama_token_to_piece(vocab, token, piece, sizeof(piece), 0, false);
+        if (n < 0 || n > int(sizeof(piece))) return false;
+        pending.append(piece, n);
+        const size_t bytes = settings.publishable(pending, stop);
+        if (!send(f, 4, ++sequence, pending.data(), bytes)) return false;
+        pending.erase(0, bytes);
+        if (stop) {
+            pending.clear();
+            break;
+        }
+        if (sequence < settings.maximum && !control.cancelled() &&
+            llama_decode(ctx, llama_batch_get_one(&token, 1))) return error(f, "ENGINE_CRASH");
+    }
+    // A partial stop prefix at natural completion is ordinary text.
+    unsigned char done[5];
+    write32(done, count);
+    done[4] = control.cancelled() ? 2 : (stop ? 1 : 0);
+    std::string payload(reinterpret_cast<char *>(done), sizeof(done));
+    if (!control.interrupted) payload += pending;
+    return send(f, 5, sequence, payload.data(), payload.size());
+}
+
+int main() {
+    llama_log_set(observe, nullptr);
+    frame f{};
+    if (!receive(f) || f.op != 1 || f.sequence || f.request || f.size != 12) return 2;
+    const auto *init = reinterpret_cast<const unsigned char *>(f.data);
+    const uint32_t context = read32(init), threads = read32(init + 4), layers = read32(init + 8);
+    if (context < 128 || context > 8192 || threads < 1 || threads > 64 ||
+        (layers > 256 && layers != UINT32_MAX)) return 2;
+    const uint64_t generation = f.generation;
+    FILE *file = fdopen(3, "rb");
+    if (!file) return 2;
+    llama_backend_init();
+    ggml_backend_dev_t devices[] = {nullptr, nullptr};
+    if (layers) {
+        devices[0] = ggml_backend_dev_by_name("MTL0");
+        if (!devices[0]) {
+            error(f, "METAL_UNAVAILABLE");
+            return 3;
+        }
+    }
+    auto mp = llama_model_default_params();
+    mp.devices = devices;
+    mp.n_gpu_layers = layers == UINT32_MAX ? 999 : int(layers);
+    auto *model = llama_model_load_from_file_ptr(file, mp);
+    fclose(file);
+    if (!model) {
+        error(f, "INVALID_FORMAT");
+        return 3;
+    }
+    const uint32_t maximum = llama_model_n_layer(model) + 1;
+    char architecture[64] = {};
+    const auto *vocab = llama_model_get_vocab(model);
+    llama_model_meta_val_str(model, "general.architecture", architecture, sizeof(architecture));
+    if (strcmp(architecture, "qwen2") || !llama_vocab_is_eog(vocab, llama_vocab_eos(vocab))) {
+        error(f, "UNSUPPORTED_MODEL");
+        return 3;
+    }
+    if ((layers != UINT32_MAX && layers > maximum) || int(context) > llama_model_n_ctx_train(model)) {
+        error(f, "INVALID_SETTINGS");
+        return 3;
+    }
+    if (layers && offloaded != std::min(layers, maximum)) {
+        error(f, "METAL_UNAVAILABLE");
+        return 3;
+    }
+
+    auto cp = llama_context_default_params();
+    cp.n_ctx = context;
+    cp.n_batch = 256;
+    cp.n_threads = cp.n_threads_batch = threads;
+    cp.offload_kqv = cp.op_offload = layers != 0;
+    auto *ctx = llama_init_from_model(model, cp);
+    if (!ctx) {
+        error(f, "OUT_OF_MEMORY");
+        return 3;
+    }
+    char ready[256];
+    int n = snprintf(ready, sizeof(ready),
+        R"({"backend":"%s","context":%u,"threads":%d,"gpuLayers":%u,"maxGpuLayers":%u,"device":"%s"})",
+        layers ? "Metal" : "CPU", context, llama_n_threads(ctx), offloaded, maximum,
+        layers ? ggml_backend_dev_name(devices[0]) : "CPU");
+    bool okay = n > 0 && size_t(n) < sizeof(ready) && send(f, 2, 0, ready, n);
+    while (okay && receive(f)) {
+        if (f.op != 3 || f.generation != generation || f.sequence || f.request == 0) break;
+        okay = generate(f, ctx, vocab, context);
+    }
+    llama_free(ctx);
+    llama_model_free(model);
+    llama_backend_free();
+    return okay ? 0 : 4;
 }

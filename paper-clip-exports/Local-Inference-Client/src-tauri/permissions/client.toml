@@ -1,4 +1,4 @@
 [[permission]]
 identifier = "allow-client-commands"
 description = "Explicit Local Inference Client command surface"
-commands.allow = ["client_snapshot", "model_pick", "model_import", "model_load", "model_unload", "model_remove", "chat_start", "chat_cancel", "api_open", "api_close", "api_probe", "api_client_select", "model_estimate", "model_download", "download_cancel"]
+commands.allow = ["client_snapshot", "model_preferences", "model_pick", "model_import", "model_load", "model_unload", "model_remove", "chat_start", "chat_cancel", "api_open", "api_close", "api_probe", "model_estimate", "model_download", "download_cancel"]

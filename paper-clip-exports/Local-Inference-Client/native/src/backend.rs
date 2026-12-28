@@ -1,7 +1,7 @@
 use crate::{
-    engine::{Cancellation, Engine},
+    engine::{Cancellation, Engine, LoadSettings, Sampling, MAX_CONTEXT},
     registry,
-    session::{Session, Ticket},
+    session::Session,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -10,7 +10,7 @@ use std::{
     path::PathBuf,
     sync::{
         atomic::{AtomicBool, Ordering},
-        Arc, Mutex,
+        Arc, Condvar, Mutex,
     },
     time::{Duration, Instant},
 };
@@ -35,7 +35,7 @@ pub struct Message {
     pub role: String,
     pub content: String,
 }
-type Event = Arc<dyn Fn(&str, Value) + Send + Sync>;
+pub type Event = Arc<dyn Fn(&str, Value) + Send + Sync>;
 struct State {
     session: Session,
     models: HashMap<String, PathBuf>,
@@ -44,6 +44,10 @@ struct State {
     model: Option<Model>,
     engine: Option<Engine>,
     cancellation: Option<Cancellation>,
+    current_number: u64,
+    cancelled: bool,
+    sharing: bool,
+    remote: bool,
     loading: bool,
     metrics: Value,
     context: u32,
@@ -57,7 +61,16 @@ pub struct Backend {
     directory: PathBuf,
     helper: PathBuf,
     emit: Event,
+    idle: Arc<Condvar>,
 }
+fn model_name(id: &str) -> &'static str {
+    if id == crate::acquisition::SHA256 {
+        "Qwen2.5 1.5B Instruct · Q4_K_M"
+    } else {
+        "Local GGUF"
+    }
+}
+
 impl Backend {
     pub fn new(directory: PathBuf, helper: PathBuf, emit: Event) -> Self {
         let mut models = HashMap::new();
@@ -83,16 +96,21 @@ impl Backend {
                 model: None,
                 engine: None,
                 cancellation: None,
+                current_number: 0,
+                cancelled: false,
+                sharing: false,
+                remote: false,
                 loading: false,
                 metrics: json!({}),
                 context: 2048,
                 download: None,
                 download_percent: 0,
-                hardware: json!({"maxContext":2048}),
+                hardware: json!({"maxContext":MAX_CONTEXT}),
             })),
             directory,
             helper,
             emit,
+            idle: Arc::new(Condvar::new()),
         }
     }
     fn check(s: &State, expected: u64) -> Result<()> {
@@ -102,9 +120,9 @@ impl Backend {
     }
     fn snapshot_locked(s: &State) -> Value {
         json!({"generation":s.session.generation(),"revision":s.session.revision(),
-          "model":s.model,"models":s.models.keys().map(|id|json!({"id":id,"name":"Yerel GGUF","status":"registered"})).collect::<Vec<_>>(),
+          "model":s.model,"models":s.models.keys().map(|id|json!({"id":id,"name":model_name(id),"status":"registered"})).collect::<Vec<_>>(),
           "catalog":crate::acquisition::catalog(),"hardware":s.hardware,
-          "api":{"enabled":false},"download":s.download.as_ref().map(|flag|json!({"status":if flag.load(Ordering::SeqCst){"cancelling"}else{"downloading"},"percent":s.download_percent})),"metrics":s.metrics,"busy":s.session.active().is_some(),
+          "api":{"enabled":s.sharing},"source":s.session.active().map(|_|if s.remote {"remote"} else {"local"}),"download":s.download.as_ref().map(|flag|json!({"status":if flag.load(Ordering::SeqCst){"cancelling"}else{"downloading"},"percent":s.download_percent})),"metrics":s.metrics,"busy":s.session.active().is_some(),
           "requestId":s.session.active().map(|t|&t.request_id)})
     }
     fn publish(&self, s: &State) {
@@ -120,7 +138,7 @@ impl Backend {
         let mut s = self.state.lock().unwrap();
         Self::check(&s, expected)?;
         let path = s.models.get(id).ok_or(failure("UNAVAILABLE"))?;
-        if !(128..=2048).contains(&context) {
+        if !(128..=MAX_CONTEXT).contains(&context) {
             return Err(failure("OUT_OF_MEMORY"));
         }
         let size = std::fs::metadata(path)
@@ -130,7 +148,8 @@ impl Backend {
         let estimate = size
             .saturating_add(context as u64 * 32768)
             .saturating_add(512 * 1024 * 1024);
-        s.hardware = json!({"maxContext":2048,"device":format!("{} {}",std::env::consts::OS,std::env::consts::ARCH),"availableMemory":crate::capacity::available_bytes(),"estimatedMemory":estimate,"backend":if s.engine.is_some(){Some("CPU")}else{None}});
+        s.hardware["availableMemory"] = json!(crate::capacity::available_bytes());
+        s.hardware["estimatedMemory"] = json!(estimate);
         s.session.touch();
         self.publish(&s);
         Ok(())
@@ -243,21 +262,46 @@ impl Backend {
         Ok(())
     }
     pub fn load(&self, expected: u64, id: &str, context: u32) -> Result<()> {
+        self.load_configured(
+            expected,
+            id,
+            LoadSettings {
+                context,
+                ..Default::default()
+            },
+        )
+    }
+    pub fn set_sharing(&self, expected: u64, enabled: bool) -> Result<()> {
+        let mut s = self.state.lock().unwrap();
+        Self::check(&s, expected)?;
+        if enabled && s.model.as_ref().is_none_or(|m| m.status != "ready") {
+            return Err(failure("UNAVAILABLE"));
+        }
+        s.sharing = enabled;
+        s.session.touch();
+        self.publish(&s);
+        Ok(())
+    }
+    pub fn load_configured(&self, expected: u64, id: &str, settings: LoadSettings) -> Result<()> {
+        self.check_generation(expected)?;
+        settings.validate().map_err(|e| failure(e.code()))?;
+        let context = settings.context;
         self.estimate(expected, id, context)?;
         let (path, digest) = {
             let mut s = self.state.lock().unwrap();
             Self::check(&s, expected)?;
-            if s.loading || s.session.active().is_some() {
+            if s.sharing || s.loading || s.session.active().is_some() {
                 return Err(failure("BUSY"));
             }
-            if s.hardware["availableMemory"]
-                .as_u64()
-                .is_some_and(|n| n < s.hardware["estimatedMemory"].as_u64().unwrap_or(u64::MAX))
+            // Free/inactive memory alone undercounts reclaimable pages on macOS.
+            // Reject impossible allocations, leave transient pressure to the OS.
+            if crate::capacity::physical_bytes()
+                .is_some_and(|n| n < s.hardware["estimatedMemory"].as_u64().unwrap_or(0))
             {
                 return Err(failure("OUT_OF_MEMORY"));
             }
             let p = s.models.get(id).cloned().ok_or(failure("UNAVAILABLE"))?;
-            if !(128..=2048).contains(&context) {
+            if !(128..=MAX_CONTEXT).contains(&context) {
                 return Err(failure("OUT_OF_MEMORY"));
             }
             s.session
@@ -265,9 +309,12 @@ impl Backend {
                 .map_err(|_| failure("BUSY"))?;
             s.engine.take();
             s.loading = true;
+            s.metrics = json!({});
+            s.hardware = json!({"requested":settings,"maxContext":MAX_CONTEXT,
+                "availableMemory":s.hardware["availableMemory"],"estimatedMemory":s.hardware["estimatedMemory"]});
             s.model = Some(Model {
                 id: id.into(),
-                name: "Yerel GGUF".into(),
+                name: model_name(id).into(),
                 status: "loading",
             });
             self.publish(&s);
@@ -275,21 +322,29 @@ impl Backend {
         };
         let start = Instant::now();
         let result = (|| {
-            // Rehash the actual file before engine parsing; registry is not trust.
-            let staged = registry::stage(&path, &self.directory, Some(&digest), false, || {
+            let file = registry::open_verified(&path, &digest, || {
                 self.check_generation(expected).is_err()
             })
-            .map_err(|_| failure("HASH_MISMATCH"))?;
-            let file = staged.open_verified().map_err(|_| failure("UNAVAILABLE"))?;
-            Engine::load(&self.helper, file, expected, context).map_err(|_| failure("ENGINE_CRASH"))
+            .map_err(|e| {
+                failure(match e {
+                    registry::ImportError::HashMismatch => "HASH_MISMATCH",
+                    registry::ImportError::Cancelled => "STALE_SESSION",
+                    _ => "UNAVAILABLE",
+                })
+            })?;
+            Engine::load_with(&self.helper, file, expected, &settings)
+                .map_err(|e| failure(e.code()))
         })();
         let mut s = self.state.lock().unwrap();
         Self::check(&s, expected)?;
         s.loading = false;
         match result {
             Ok(engine) => {
+                let loaded = json!(&engine.loaded);
+                for (key, value) in loaded.as_object().unwrap() {
+                    s.hardware[key] = value.clone();
+                }
                 s.engine = Some(engine);
-                s.hardware["backend"] = json!("CPU");
                 s.context = context;
                 s.model.as_mut().unwrap().status = "ready";
                 s.metrics = json!({"loadMs":start.elapsed().as_millis()});
@@ -301,6 +356,7 @@ impl Backend {
             }
             Err(e) => {
                 s.model.as_mut().unwrap().status = "error";
+                s.session.touch();
                 self.publish(&s);
                 Err(e)
             }
@@ -309,11 +365,13 @@ impl Backend {
     pub fn unload(&self, expected: u64) -> Result<()> {
         let mut s = self.state.lock().unwrap();
         Self::check(&s, expected)?;
-        if s.loading || s.session.active().is_some() {
+        if s.sharing || s.loading || s.session.active().is_some() {
             return Err(failure("BUSY"));
         }
         s.engine.take();
         s.model = None;
+        s.metrics = json!({});
+        s.hardware = json!({"maxContext":MAX_CONTEXT});
         s.session
             .set_ready(expected, false)
             .map_err(|_| failure("BUSY"))?;
@@ -345,23 +403,47 @@ impl Backend {
         messages: Vec<Message>,
         context: u32,
     ) -> Result<()> {
+        self.chat_configured(
+            expected,
+            request,
+            id,
+            messages,
+            context,
+            Sampling::default(),
+            None,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn chat_configured(
+        &self,
+        expected: u64,
+        request: String,
+        id: &str,
+        messages: Vec<Message>,
+        context: u32,
+        sampling: Sampling,
+        remote: Option<Event>,
+    ) -> Result<()> {
         self.check_generation(expected)?;
+        sampling.validate().map_err(|e| failure(e.code()))?;
         let mut prompt = String::new();
-        if messages.is_empty() || messages.len() > 256 || !(128..=2048).contains(&context) {
-            return Err(failure("UNAVAILABLE"));
+        if messages.is_empty() || messages.len() > 256 || !(128..=MAX_CONTEXT).contains(&context) {
+            return Err(failure("INVALID_MESSAGES"));
         }
         for m in messages {
             if !["system", "user", "assistant"].contains(&m.role.as_str())
                 || m.content.contains("<|")
+                || m.content.trim().is_empty()
             {
-                return Err(failure("UNAVAILABLE"));
+                return Err(failure("INVALID_MESSAGES"));
             }
             prompt.push_str(&format!(
                 "<|im_start|>{}\n{}<|im_end|>\n",
                 m.role, m.content
             ));
-            if prompt.len() > 60000 {
-                return Err(failure("UNAVAILABLE"));
+            if prompt.len() > 59970 {
+                return Err(failure("CONTEXT_LIMIT"));
             }
         }
         prompt.push_str("<|im_start|>assistant\n");
@@ -371,140 +453,188 @@ impl Backend {
             if s.session.active().is_some() {
                 return Err(failure("BUSY"));
             }
-            if s.context != context || s.engine.is_none() {
+            if s.context != context
+                || s.engine.is_none()
+                || s.model.as_ref().is_none_or(|m| m.id != id)
+                || (remote.is_some() && !s.sharing)
+            {
                 return Err(failure("UNAVAILABLE"));
             }
-            if s.model.as_ref().is_none_or(|m| m.id != id) {
-                return Err(failure("UNAVAILABLE"));
-            }
-            let ticket = s.session.start(expected, request).map_err(|e| match e {
-                crate::session::Error::Busy => failure("BUSY"),
-                _ => failure("UNAVAILABLE"),
-            })?;
-            let engine = s.engine.take().ok_or(failure("UNAVAILABLE"))?;
+            let ticket = s
+                .session
+                .start(expected, request)
+                .map_err(|_| failure("UNAVAILABLE"))?;
+            let engine = s.engine.take().unwrap();
             s.nonce += 1;
-            let number = s.nonce;
+            s.current_number = s.nonce;
             s.cancellation = Some(engine.cancellation());
+            s.cancelled = false;
+            s.remote = remote.is_some();
             self.publish(&s);
-            (engine, ticket, number)
+            (engine, ticket, s.current_number)
         };
         let backend = self.clone();
+        let emit = remote.unwrap_or_else(|| self.emit.clone());
         std::thread::spawn(move || {
             let start = Instant::now();
-            let mut first = None;
-            let mut count = 0;
+            let mut first_content = None;
+            let mut first_token = None;
+            let mut last_token = None;
+            let mut count = 0u32;
+            let mut prompt_tokens = None;
             let mut pending = Vec::new();
             let result = (|| {
                 engine
-                    .generate(number, &prompt)
-                    .map_err(|_| failure("ENGINE_CRASH"))?;
+                    .generate_with(number, &prompt, &sampling)
+                    .map_err(|e| failure(e.code()))?;
                 loop {
                     let f = engine
-                        .next(Duration::from_secs(30))
-                        .map_err(|_| failure("ENGINE_CRASH"))?;
+                        .next(Duration::from_secs(60))
+                        .map_err(|e| failure(e.code()))?;
                     if f.request != number {
                         return Err(failure("ENGINE_CRASH"));
                     }
-                    match f.op {
-                        4 => {
-                            if count >= 64 {
-                                return Err(failure("ENGINE_CRASH"));
-                            }
-                            pending.extend(f.payload);
-                            let text = match std::str::from_utf8(&pending) {
-                                Ok(t) => t.to_owned(),
-                                Err(e) if e.error_len().is_none() => String::new(),
-                                Err(_) => return Err(failure("ENGINE_CRASH")),
-                            };
-                            if !text.is_empty() {
-                                pending.clear();
-                            }
-                            let mut s = backend.state.lock().unwrap();
-                            s.session
-                                .token(&ticket, f.sequence as u64)
-                                .map_err(|_| failure("STALE_SESSION"))?;
+                    let reason = match f.op {
+                        4 if count < sampling.max_tokens && f.sequence == count + 1 => {
                             count += 1;
-                            if !text.is_empty() {
-                                first.get_or_insert_with(|| start.elapsed());
-                            }
-                            (backend.emit)(
-                                "chat:token",
-                                json!({"generation":expected,"requestId":ticket.request_id,"sequence":f.sequence,"text":text}),
-                            );
+                            let now = start.elapsed();
+                            first_token.get_or_insert(now);
+                            last_token = Some(now);
+                            pending.extend(f.payload);
+                            None
                         }
-                        5 => {
-                            if f.sequence as u64 != count || !pending.is_empty() {
-                                return Err(failure("ENGINE_CRASH"));
-                            }
-                            return Ok(());
+                        5 if f.sequence == count && f.payload.len() >= 5 => {
+                            prompt_tokens =
+                                Some(u32::from_le_bytes(f.payload[..4].try_into().unwrap()));
+                            pending.extend(&f.payload[5..]);
+                            Some(match f.payload[4] {
+                                0 => "length",
+                                1 => "stop",
+                                2 => "cancelled",
+                                _ => return Err(failure("ENGINE_CRASH")),
+                            })
                         }
-                        6 => return Err(failure("UNAVAILABLE")),
+                        6 => return Err(failure(f.error().code())),
                         _ => return Err(failure("ENGINE_CRASH")),
+                    };
+                    // Token boundaries are not necessarily UTF-8 boundaries.
+                    let size = match std::str::from_utf8(&pending) {
+                        Ok(_) => pending.len(),
+                        Err(e) if e.error_len().is_none() => e.valid_up_to(),
+                        Err(_) => pending.len(),
+                    };
+                    let text = String::from_utf8_lossy(&pending[..size]).into_owned();
+                    pending.drain(..size);
+                    let mut s = backend.state.lock().unwrap();
+                    if s.session.active() != Some(&ticket) || s.current_number != number {
+                        return Err(failure("STALE_SESSION"));
+                    }
+                    if !s.cancelled && (reason.is_none() || !text.is_empty()) {
+                        let sequence = count + u32::from(reason.is_some());
+                        s.session
+                            .token(&ticket, sequence as u64)
+                            .map_err(|_| failure("STALE_SESSION"))?;
+                        if !text.is_empty() {
+                            first_content.get_or_insert_with(|| start.elapsed());
+                        }
+                        emit(
+                            "chat:token",
+                            json!({"generation":expected,"requestId":ticket.request_id,"sequence":sequence,"text":text}),
+                        );
+                    }
+                    if let Some(reason) = reason {
+                        return Ok(reason);
                     }
                 }
             })();
             let mut s = backend.state.lock().unwrap();
-            if s.session.active() != Some(&ticket) {
+            if s.session.active() != Some(&ticket) || s.current_number != number {
                 return;
             }
             let _ = s.session.finish(&ticket);
             s.cancellation = None;
-            if result.is_ok() {
+            let recoverable = matches!(
+                result,
+                Ok(_)
+                    | Err(Failure {
+                        code: "CONTEXT_LIMIT" | "INVALID_SETTINGS"
+                    })
+            );
+            if recoverable {
                 s.engine = Some(engine);
-                if let Some(first) = first {
-                    s.metrics["firstTokenMs"] = json!(first.as_millis());
-                    s.metrics["tokensPerSecond"] = json!(
-                        (count.saturating_sub(1) as f64)
-                            / (start.elapsed() - first).as_secs_f64().max(0.000001)
-                    );
-                }
             } else {
                 let _ = s.session.set_ready(expected, false);
                 if let Some(m) = s.model.as_mut() {
                     m.status = "error";
                 }
-                if let Err(error) = result {
-                    (backend.emit)("client:error", json!(error));
-                }
+                s.hardware["backend"] = Value::Null;
+            }
+            let error = if s.cancelled {
+                Some("CANCELLED")
+            } else {
+                result.err().map(|e| e.code)
+            };
+            let finish = if s.cancelled {
+                "cancelled"
+            } else {
+                result.unwrap_or("error")
+            };
+            let speed = first_token.zip(last_token).and_then(|(a, b)| {
+                (count > 1 && b > a).then(|| (count - 1) as f64 / (b - a).as_secs_f64())
+            });
+            s.metrics = json!({
+                "loadMs":s.metrics["loadMs"],"firstTokenMs":first_content.map(|v|v.as_millis()),
+                "tokensPerSecond":speed,"durationMs":start.elapsed().as_millis(),
+                "promptTokens":prompt_tokens,"completionTokens":count,"finishReason":finish,
+                "source":if s.remote {"remote"} else {"local"},"backend":s.hardware["backend"],
+                "sampling":if s.remote {Value::Null} else {json!(sampling)}
+            });
+            if let Some(code) = error.filter(|_| !s.cancelled) {
+                emit(
+                    "client:error",
+                    json!({"generation":expected,"requestId":ticket.request_id,"code":code}),
+                );
             }
             backend.publish(&s);
-            (backend.emit)(
+            emit(
                 "chat:done",
-                json!({"generation":expected,"requestId":ticket.request_id}),
+                json!({"generation":expected,"requestId":ticket.request_id,"finishReason":finish,"error":error,"promptTokens":prompt_tokens,"completionTokens":count}),
             );
+            backend.idle.notify_all();
         });
         Ok(())
     }
+
     pub fn cancel(&self, expected: u64, request: &str) -> Result<()> {
         let mut s = self.state.lock().unwrap();
         Self::check(&s, expected)?;
-        let ticket: Ticket = s
-            .session
-            .active()
-            .filter(|t| t.request_id == request)
-            .cloned()
-            .ok_or(failure("UNAVAILABLE"))?;
-        // Suppress under the same lock used by token delivery, then kill/reap.
-        s.session
-            .finish(&ticket)
-            .map_err(|_| failure("UNAVAILABLE"))?;
-        if let Some(cancel) = s.cancellation.take() {
-            cancel.cancel();
+        if s.session.active().is_none_or(|t| t.request_id != request) {
+            return Err(failure("UNAVAILABLE"));
         }
-        let _ = s.session.set_ready(expected, false);
-        if let Some(m) = s.model.as_mut() {
-            m.status = "error";
+        let number = s.current_number;
+        s.cancelled = true;
+        if let Some(control) = &s.cancellation {
+            control.interrupt(number);
         }
-        self.publish(&s);
-        (self.emit)(
-            "chat:done",
-            json!({"generation":expected,"requestId":request}),
-        );
-        Ok(())
+        let still_active =
+            |s: &mut State| s.current_number == number && s.session.active().is_some();
+        let (s, timeout) = self
+            .idle
+            .wait_timeout_while(s, Duration::from_secs(5), still_active)
+            .unwrap();
+        if timeout.timed_out() && s.current_number == number && s.session.active().is_some() {
+            if let Some(control) = &s.cancellation {
+                control.cancel();
+            }
+            return Err(failure("TIMEOUT"));
+        }
+        Self::check(&s, expected)
     }
     pub fn shutdown(&self) {
         let mut s = self.state.lock().unwrap();
         s.session.reset();
+        s.sharing = false;
+        self.idle.notify_all();
         s.selections.clear();
         s.loading = false;
         if let Some(flag) = s.download.take() {
@@ -516,7 +646,7 @@ impl Backend {
         s.engine.take();
         s.model = None;
         s.metrics = json!({});
-        s.hardware = json!({"maxContext":2048});
+        s.hardware = json!({"maxContext":MAX_CONTEXT});
         self.publish(&s);
     }
 }

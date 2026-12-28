@@ -1,20 +1,41 @@
 # OIN Node
 
-Apple Silicon üzerinde yerel metin modelleri çalıştırmak ve seçilen modeli yetkili uygulamalara HTTP API üzerinden sunmak için geliştirilen masaüstü istemcisi.
+Run Qwen2.5 Instruct on an Apple Silicon Mac and optionally share it with a web server. The desktop app uses Tauri, Rust and a bundled llama.cpp helper. There is no central service. Sharing starts off.
 
-**İlk kaynak teslimi bir prototiptir.** Qwen ile CPU akışı sınandı. Metal, ürün API’si ve kurulabilir Mac paketi henüz doğrulanmadı. Masaüstü derlemesinde simge eksik. secure/ yalnızca sentetik bir deneydir.
+## Try the pilot
 
-## Başlangıç
+1. Choose a successful [macOS arm64 run](https://github.com/mesutpiskin/oin-node/actions/workflows/macos.yml) for your commit. Download and unpack its artifact. In the extracted folder run `shasum -a 256 -c OIN-Node-macos-arm64.zip.sha256`, then expand the inner ZIP. The app is ad hoc signed, without Developer ID signing or notarization. Gatekeeper may block it. Use a trusted build on a test Mac.
+2. Open **Models**, download the pinned Qwen2.5 1.5B Instruct Q4_K_M from Hugging Face (1.12 GB), or import a trusted compatible GGUF. Only the reference model has been tested. Allow extra space for verification. No model ships in the archive.
+3. Choose CPU or Metal and select **Load**. In **Local chat**, ask a question. Set temperature to zero, change output tokens from 8 to 64 and retry. Compare the last two runs. A length finish indicates an output cap. Context must cover both the formatted prompt and the requested output.
+4. Use **API sharing** to start a session. Keep the token on the web server. Closing the window or stopping sharing ends access. Reloading a model requires stopping sharing first.
 
-[Ürün vizyonu](VISION.md) · [PRD](PRD.md) · [Özellikler](FEATURES.md) · [Yol haritası](ROADMAP.md) · [Denetim](AUDIT.md)
+## API
 
-[Kaynak dizininde](paper-clip-exports/Local-Inference-Client/) Node.js ve Rust ile temel testler çalıştırılabilir.
+Use HTTP only on 127.0.0.1. For a private network, bind to the Mac's specific RFC 1918 IPv4 address. Transfer the displayed PEM certificate and session token over a trusted channel. Use the certificate as the trust anchor for this session and verify the IP. Do not disable TLS verification, expose the port publicly or send credentials to browser code. A new session changes both credentials. The model host processes remote prompts.
 
-~~~sh
+See the [independent Python web server and checks](qa/README.md). With the token supplied through OIN_API_TOKEN, a loopback request looks like this.
+
+```sh
+base=http://127.0.0.1:8443
+model=$(curl -fsS -H "Authorization: Bearer $OIN_API_TOKEN" "$base/v1/models" | python3 -c 'import json,sys; print(json.load(sys.stdin)["data"][0]["id"])')
+curl -N -H "Authorization: Bearer $OIN_API_TOKEN" -H 'Content-Type: application/json' \
+  -d "{\"model\":\"$model\",\"messages\":[{\"role\":\"user\",\"content\":\"Hello\"}],\"stream\":true}" \
+  "$base/v1/chat/completions"
+```
+
+The OpenAI-style subset accepts system, user and assistant text, optional stream, temperature, top_p, max_tokens (1–2048) and stop (one string or up to four). Omit stream for JSON. SSE ends with one [DONE] on success. One generation is shared between local and remote clients. Limits include 128 KiB request bodies, 256 messages, 180 seconds per connection and 32 open connections. Errors include 400 for invalid input, 401 for missing or invalid credentials, 404 for unknown models, 429 while busy and 503 for engine failure.
+
+## Build
+
+On Apple Silicon with Xcode command line tools, Rust and Node installed, run the following from the repository root.
+
+```sh
 cd paper-clip-exports/Local-Inference-Client
 node --test ui/*.test.mjs
 cargo test --locked --manifest-path native/Cargo.toml
 cargo test --locked --manifest-path secure/Cargo.toml
-~~~
+bash scripts/package-macos.sh
+bash scripts/verify-macos-package.sh dist/macos-arm64/OIN-Node-macos-arm64.zip
+```
 
-Gerçek model testleri ayrı girdiler gerektirir. Denetim raporundaki yollar ve özetler ilk yerel kesite aittir. Model dosyaları, eski ortam betikleri, ham görev günlükleri ve özel devir belgesi bu depoya dahil edilmedi.
+[Vision](VISION.md) · [Requirements](PRD.md) · [Acceptance matrix](FEATURES.md) · [Roadmap](ROADMAP.md) · [Historical prototype audit](AUDIT.md) · [Handoff](MEMORY.md)

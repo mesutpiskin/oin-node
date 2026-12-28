@@ -11,6 +11,112 @@ use std::{
     time::Duration,
 };
 
+use serde::{Deserialize, Serialize};
+use std::os::unix::net::UnixDatagram;
+
+pub const MAX_CONTEXT: u32 = 8192;
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields, rename_all = "camelCase")]
+pub struct LoadSettings {
+    pub backend: String,
+    pub context: u32,
+    pub threads: u32,
+    pub gpu_layers: Option<u32>,
+}
+
+impl Default for LoadSettings {
+    fn default() -> Self {
+        Self {
+            backend: "CPU".into(),
+            context: 2048,
+            threads: 4,
+            gpu_layers: None,
+        }
+    }
+}
+
+impl LoadSettings {
+    pub fn validate(&self) -> Result<(), EngineError> {
+        let valid_target = match self.backend.as_str() {
+            "CPU" => self.gpu_layers.is_none_or(|n| n == 0),
+            "Metal" => self.gpu_layers.is_none_or(|n| (1..=256).contains(&n)),
+            _ => false,
+        };
+        if valid_target
+            && (128..=MAX_CONTEXT).contains(&self.context)
+            && (1..=64).contains(&self.threads)
+        {
+            Ok(())
+        } else {
+            Err(EngineError::Rejected("INVALID_SETTINGS"))
+        }
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields, rename_all = "camelCase")]
+pub struct Sampling {
+    pub max_tokens: u32,
+    pub temperature: f32,
+    pub top_p: f32,
+    pub top_k: u32,
+    pub seed: u32,
+    pub repeat_penalty: f32,
+    pub stop: Vec<String>,
+}
+
+impl Default for Sampling {
+    fn default() -> Self {
+        Self {
+            max_tokens: 64,
+            temperature: 0.,
+            top_p: 0.95,
+            top_k: 40,
+            seed: 42,
+            repeat_penalty: 1.,
+            stop: Vec::new(),
+        }
+    }
+}
+
+impl Sampling {
+    pub fn validate(&self) -> Result<(), EngineError> {
+        if (1..=2048).contains(&self.max_tokens)
+            && (0.0..=2.0).contains(&self.temperature)
+            && self.top_p > 0.0
+            && self.top_p <= 1.0
+            && self.top_k <= 200
+            && self.seed != u32::MAX
+            && (0.1..=2.0).contains(&self.repeat_penalty)
+            && self.stop.len() <= 4
+            && self.stop.iter().all(|s| (1..=128).contains(&s.len()))
+        {
+            Ok(())
+        } else {
+            Err(EngineError::Rejected("INVALID_SETTINGS"))
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Loaded {
+    pub backend: String,
+    pub context: u32,
+    pub threads: u32,
+    pub gpu_layers: u32,
+    pub max_gpu_layers: u32,
+    pub device: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Completion {
+    pub prompt_tokens: u32,
+    pub finish_reason: String,
+}
+
 pub const MAX_PAYLOAD: usize = 65536;
 #[derive(Debug)]
 pub enum EngineError {
@@ -18,6 +124,7 @@ pub enum EngineError {
     InvalidFrame,
     Timeout,
     Crashed,
+    Rejected(&'static str),
 }
 #[derive(Debug)]
 pub struct Frame {
@@ -73,17 +180,51 @@ impl Frame {
 /// Lifecycle owner. Drop always terminates and reaps the helper.
 pub struct Engine {
     child: Arc<Mutex<Child>>,
+    pub loaded: Loaded,
     input: ChildStdin,
     output: Receiver<Result<Frame, EngineError>>,
     generation: u64,
     terminated: Arc<AtomicBool>,
+    control: Arc<UnixDatagram>,
 }
 #[derive(Clone)]
 pub struct Cancellation {
     child: Arc<Mutex<Child>>,
     terminated: Arc<AtomicBool>,
+    control: Arc<UnixDatagram>,
 }
+impl EngineError {
+    pub fn code(&self) -> &'static str {
+        match self {
+            Self::Rejected(code) => code,
+            Self::Unavailable => "UNAVAILABLE",
+            Self::Timeout => "TIMEOUT",
+            _ => "ENGINE_CRASH",
+        }
+    }
+}
+
+impl Frame {
+    pub fn error(&self) -> EngineError {
+        match self.payload.as_slice() {
+            b"INVALID_SETTINGS" => EngineError::Rejected("INVALID_SETTINGS"),
+            b"INVALID_FORMAT" => EngineError::Rejected("INVALID_FORMAT"),
+            b"METAL_UNAVAILABLE" => EngineError::Rejected("METAL_UNAVAILABLE"),
+            b"OUT_OF_MEMORY" => EngineError::Rejected("OUT_OF_MEMORY"),
+            b"CONTEXT_LIMIT" => EngineError::Rejected("CONTEXT_LIMIT"),
+            b"UNSUPPORTED_MODEL" => EngineError::Rejected("UNSUPPORTED_MODEL"),
+            _ => EngineError::Crashed,
+        }
+    }
+}
+
 impl Cancellation {
+    pub fn interrupt(&self, request: u64) {
+        if self.control.send(&request.to_le_bytes()).is_err() {
+            self.cancel();
+        }
+    }
+
     pub fn cancel(&self) {
         self.terminated.store(true, Ordering::SeqCst);
         let mut child = self.child.lock().unwrap();
@@ -99,10 +240,38 @@ impl Engine {
         generation: u64,
         context: u32,
     ) -> Result<Self, EngineError> {
+        Self::load_with(
+            executable,
+            model,
+            generation,
+            &LoadSettings {
+                context,
+                ..Default::default()
+            },
+        )
+    }
+    pub fn load_with(
+        executable: &Path,
+        model: File,
+        generation: u64,
+        settings: &LoadSettings,
+    ) -> Result<Self, EngineError> {
         use std::os::{fd::AsRawFd, unix::process::CommandExt};
-        if !(128..=2048).contains(&context) {
-            return Err(EngineError::InvalidFrame);
-        }
+        settings.validate()?;
+        let (control, child_control) =
+            UnixDatagram::pair().map_err(|_| EngineError::Unavailable)?;
+        control
+            .set_nonblocking(true)
+            .map_err(|_| EngineError::Unavailable)?;
+        // Model was opened first. If stdin/out were closed, fd 3 can be the socket.
+        let child_control = if child_control.as_raw_fd() == 3 {
+            child_control
+                .try_clone()
+                .map_err(|_| EngineError::Unavailable)?
+        } else {
+            child_control
+        };
+        let sock = child_control.as_raw_fd();
         let fd = model.as_raw_fd();
         let mut command = Command::new(executable);
         command
@@ -117,6 +286,11 @@ impl Engine {
                     return Err(std::io::Error::last_os_error());
                 }
                 if libc::fcntl(3, libc::F_SETFD, 0) == -1 {
+                    return Err(std::io::Error::last_os_error());
+                }
+                if (sock != 4 && libc::dup2(sock, 4) == -1)
+                    || libc::fcntl(4, libc::F_SETFD, 0) == -1
+                {
                     return Err(std::io::Error::last_os_error());
                 }
                 Ok(())
@@ -135,6 +309,15 @@ impl Engine {
         });
         let mut engine = Self {
             child: Arc::new(Mutex::new(child)),
+            loaded: Loaded {
+                backend: String::new(),
+                device: String::new(),
+                context: 0,
+                threads: 0,
+                gpu_layers: 0,
+                max_gpu_layers: 0,
+            },
+            control: Arc::new(control),
             input,
             output: rx,
             generation,
@@ -145,16 +328,70 @@ impl Engine {
             generation,
             request: 0,
             sequence: 0,
-            payload: context.to_le_bytes().to_vec(),
+            payload: [
+                settings.context,
+                settings.threads,
+                if settings.backend == "CPU" {
+                    0
+                } else {
+                    settings.gpu_layers.unwrap_or(u32::MAX)
+                },
+            ]
+            .into_iter()
+            .flat_map(u32::to_le_bytes)
+            .collect(),
         }
         .write(&mut engine.input)?;
         let ready = engine.next(Duration::from_secs(60))?;
-        if ready.op != 2 || ready.request != 0 || ready.sequence != 0 || !ready.payload.is_empty() {
+        if ready.op == 6 {
+            return Err(ready.error());
+        }
+        if ready.op != 2 || ready.request != 0 || ready.sequence != 0 {
+            return Err(EngineError::InvalidFrame);
+        }
+        engine.loaded =
+            serde_json::from_slice(&ready.payload).map_err(|_| EngineError::InvalidFrame)?;
+        let active = &engine.loaded;
+        if active.context != settings.context
+            || active.threads != settings.threads
+            || active.backend != settings.backend
+            || settings.gpu_layers.is_some_and(|n| n != active.gpu_layers)
+            || (active.gpu_layers == 0) != (settings.backend == "CPU")
+        {
             return Err(EngineError::InvalidFrame);
         }
         Ok(engine)
     }
     pub fn generate(&mut self, request: u64, prompt: &str) -> Result<(), EngineError> {
+        self.generate_with(request, prompt, &Sampling::default())
+    }
+    pub fn generate_with(
+        &mut self,
+        request: u64,
+        prompt: &str,
+        sampling: &Sampling,
+    ) -> Result<(), EngineError> {
+        sampling.validate()?;
+        if prompt.len() > 60000 {
+            return Err(EngineError::Rejected("CONTEXT_LIMIT"));
+        }
+        let mut payload: Vec<u8> = [
+            sampling.max_tokens,
+            sampling.temperature.to_bits(),
+            sampling.top_p.to_bits(),
+            sampling.top_k,
+            sampling.seed,
+            sampling.repeat_penalty.to_bits(),
+            sampling.stop.len() as u32,
+        ]
+        .into_iter()
+        .flat_map(u32::to_le_bytes)
+        .collect();
+        for marker in &sampling.stop {
+            payload.extend((marker.len() as u32).to_le_bytes());
+            payload.extend(marker.as_bytes());
+        }
+        payload.extend(prompt.as_bytes());
         if self.terminated.load(Ordering::SeqCst) {
             return Err(EngineError::Crashed);
         }
@@ -168,7 +405,7 @@ impl Engine {
             generation: self.generation,
             request,
             sequence: 0,
-            payload: prompt.as_bytes().to_vec(),
+            payload,
         }
         .write(&mut self.input)
     }
@@ -188,11 +425,15 @@ impl Engine {
         }
         Ok(f)
     }
+    pub fn process_id(&self) -> u32 {
+        self.child.lock().unwrap().id()
+    }
     pub fn terminate(&mut self) {
         self.cancellation().cancel();
     }
     pub fn cancellation(&self) -> Cancellation {
         Cancellation {
+            control: self.control.clone(),
             child: self.child.clone(),
             terminated: self.terminated.clone(),
         }

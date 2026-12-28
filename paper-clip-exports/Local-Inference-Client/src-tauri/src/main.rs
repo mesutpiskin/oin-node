@@ -4,6 +4,10 @@ compile_error!(
     "Windows inherited-handle transport is not implemented; do not claim Windows support."
 );
 use local_inference_core::backend::{Backend, Failure, Message};
+use local_inference_core::{
+    api::Sharing,
+    engine::{LoadSettings, Sampling},
+};
 use serde_json::Value;
 use std::sync::Arc;
 use tauri::{Emitter, Manager, State};
@@ -50,11 +54,13 @@ async fn model_load(
     expected_generation: u64,
     model_id: String,
     context: u32,
+    settings: Option<LoadSettings>,
 ) -> Reply<()> {
     let backend = backend.inner().clone();
     backend.check_generation(expected_generation)?;
-    tauri::async_runtime::spawn_blocking(move || {
-        backend.load(expected_generation, &model_id, context)
+    tauri::async_runtime::spawn_blocking(move || match settings {
+        Some(opts) => backend.load_configured(expected_generation, &model_id, opts),
+        None => backend.load(expected_generation, &model_id, context),
     })
     .await
     .map_err(|_| unavailable())?
@@ -86,14 +92,17 @@ fn chat_start(
     request_id: String,
     model_id: String,
     messages: Vec<Message>,
+    sampling: Option<Sampling>,
     context: u32,
 ) -> Reply<()> {
-    backend.chat(
+    backend.chat_configured(
         expected_generation,
         request_id,
         &model_id,
         messages,
         context,
+        sampling.unwrap_or_default(),
+        None,
     )
 }
 #[tauri::command(rename_all = "camelCase")]
@@ -108,28 +117,40 @@ async fn chat_cancel(
         .await
         .map_err(|_| unavailable())?
 }
-// These commands deliberately fail closed until their product acceptance tests
-// pass. Synthetic secure/ Session must never be wired to this command surface.
 #[tauri::command(rename_all = "camelCase")]
-fn api_open(backend: State<'_, Backend>, expected_generation: u64, port: u16) -> Reply<()> {
-    backend.check_generation(expected_generation)?;
-    let _ = port;
-    Err(unavailable())
+fn api_open(
+    backend: State<'_, Backend>,
+    sharing: State<'_, Sharing>,
+    expected_generation: u64,
+    port: u16,
+    address: String,
+) -> Reply<Value> {
+    if port < 1024 {
+        return Err(unavailable());
+    }
+    sharing.start(
+        backend.inner().clone(),
+        expected_generation,
+        address.parse().map_err(|_| unavailable())?,
+        port,
+    )
 }
 #[tauri::command(rename_all = "camelCase")]
-fn api_close(backend: State<'_, Backend>, expected_generation: u64) -> Reply<()> {
-    backend.check_generation(expected_generation)?;
-    Ok(())
+fn api_close(
+    backend: State<'_, Backend>,
+    sharing: State<'_, Sharing>,
+    expected_generation: u64,
+) -> Reply<()> {
+    sharing.close(&backend, expected_generation)
 }
 #[tauri::command(rename_all = "camelCase")]
-fn api_probe(backend: State<'_, Backend>, expected_generation: u64) -> Reply<Value> {
+fn api_probe(
+    backend: State<'_, Backend>,
+    sharing: State<'_, Sharing>,
+    expected_generation: u64,
+) -> Reply<Value> {
     backend.check_generation(expected_generation)?;
-    Err(unavailable())
-}
-#[tauri::command(rename_all = "camelCase")]
-fn api_client_select(backend: State<'_, Backend>, expected_generation: u64) -> Reply<()> {
-    backend.check_generation(expected_generation)?;
-    Err(unavailable())
+    Ok(sharing.info())
 }
 #[tauri::command(rename_all = "camelCase")]
 fn model_estimate(
@@ -156,6 +177,43 @@ async fn model_download(
 fn download_cancel(backend: State<'_, Backend>, expected_generation: u64) -> Reply<()> {
     backend.cancel_download(expected_generation)
 }
+// Only typed, non-conversation settings may cross the persistence boundary.
+#[tauri::command(rename_all = "camelCase")]
+fn model_preferences(
+    app: tauri::AppHandle,
+    backend: State<'_, Backend>,
+    expected_generation: u64,
+    model_id: String,
+    settings: Option<LoadSettings>,
+    sampling: Option<Sampling>,
+) -> Reply<Value> {
+    backend.check_generation(expected_generation)?;
+    if model_id.len() != 64 || !model_id.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(unavailable());
+    }
+    let dir = app
+        .path()
+        .app_data_dir()
+        .map_err(|_| unavailable())?
+        .join("preferences");
+    let path = dir.join(format!("{model_id}.json"));
+    if let (Some(settings), Some(mut sampling)) = (settings, sampling) {
+        settings.validate().map_err(|_| unavailable())?;
+        sampling.stop.clear();
+        sampling.validate().map_err(|_| unavailable())?;
+        std::fs::create_dir_all(&dir).map_err(|_| unavailable())?;
+        let data = serde_json::json!({"settings":settings,"sampling":sampling});
+        let temp = path.with_extension("new");
+        std::fs::write(&temp, data.to_string())
+            .and_then(|_| std::fs::rename(temp, path))
+            .map_err(|_| unavailable())?;
+        return Ok(data);
+    }
+    Ok(std::fs::read(path)
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or_default())
+}
 fn main() {
     let app = tauri::Builder::default()
         .setup(|app| {
@@ -170,13 +228,15 @@ fn main() {
                 }),
             );
             app.manage(backend);
+            app.manage(Sharing::default());
             tauri::WebviewWindowBuilder::new(
                 app,
                 "main",
                 tauri::WebviewUrl::App("index.html".into()),
             )
-            .title("Local Inference Client")
-            .inner_size(1100.0, 800.0)
+            .title("OIN Node")
+            .inner_size(1180.0, 800.0)
+            .min_inner_size(880.0, 600.0)
             .incognito(true)
             .on_navigation(|url| {
                 url.scheme() == "tauri" || url.as_str().starts_with("http://tauri.localhost/")
@@ -186,11 +246,16 @@ fn main() {
         })
         .on_window_event(|window, event| {
             if matches!(event, tauri::WindowEvent::CloseRequested { .. }) {
-                window.state::<Backend>().shutdown();
+                let backend = window.state::<Backend>();
+                let _ = window
+                    .state::<Sharing>()
+                    .close(&backend, backend.snapshot()["generation"].as_u64().unwrap());
+                backend.shutdown();
             }
         })
         .invoke_handler(tauri::generate_handler![
             client_snapshot,
+            model_preferences,
             model_pick,
             model_import,
             model_load,
@@ -201,19 +266,22 @@ fn main() {
             api_open,
             api_close,
             api_probe,
-            api_client_select,
             model_estimate,
             model_download,
             download_cancel
         ])
         .build(tauri::generate_context!())
-        .expect("Local Inference Client setup failed");
+        .expect("OIN Node setup failed");
     app.run(|handle, event| {
         if matches!(
             event,
             tauri::RunEvent::ExitRequested { .. } | tauri::RunEvent::Exit
         ) {
-            handle.state::<Backend>().shutdown();
+            let backend = handle.state::<Backend>();
+            let _ = handle
+                .state::<Sharing>()
+                .close(&backend, backend.snapshot()["generation"].as_u64().unwrap());
+            backend.shutdown();
         }
     });
 }

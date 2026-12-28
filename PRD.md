@@ -1,131 +1,131 @@
-# OIN Node · İlk MVP ürün gereksinimleri
+# OIN Node · First MVP product requirements
 
-**Sürüm 0.1 · Birlikte inceleme taslağı · Uygulama onayı bekliyor**
+**Version 0.1.** The owner approved decisions D1–D4, the proposed desktop layout, English for the application and repository, and MVP development. Proposals outside those decisions remain open for review.
 
-[Vizyon](VISION.md) · [Özellikler ve kabul testleri](FEATURES.md) · [Yol haritası](ROADMAP.md) · [Teknik başlangıç durumu](AUDIT.md)
+[Vision](VISION.md) · [Features and acceptance tests](FEATURES.md) · [Roadmap](ROADMAP.md) · [Technical baseline](AUDIT.md)
 
-## 1. Ürün kararı
+## 1. Product decision
 
-Bir Mac sahibi, uyumlu bir metin modelini kendi cihazında çalıştırabilmeli, ayrıntılı ayarların etkisini ölçebilmeli ve aynı modeli izin verdiği bir uygulamaya API üzerinden sunabilmeli. **İlk teslimin kanıtı, başka bir cihazdaki web sunucusunun Mac’ten gerçek yanıt alması ve paylaşım kapatıldıktan sonra yerel sohbetin sürmesidir.**
+A Mac owner can run a compatible text model on their own device, measure the effects of detailed settings and serve the same model to an authorized application over an API. **The first delivery requires a web server on another device to receive a real response from the Mac and local chat to continue after sharing stops.**
 
-Vizyon bu sonucu, Apple Silicon önceliğini ve merkezi hizmetten bağımsız çalışmayı belirliyor. Aşağıdaki kapsam, eşikler ve etkileşimler inceleme önerisidir. Özellikle §10’daki kararlar ürün sahibi tarafından henüz onaylanmadı. P0 önerilen ilk sürümü, P1 sonraki adayları gösterir.
+The vision establishes Apple Silicon as the priority and requires the application to work independently of a central service. P0 covers the first release, P1 lists later candidates. Measurements, thresholds and interactions below define the proposed acceptance criteria.
 
-## 2. Kim, hangi işi yapacak?
+## 2. Users and jobs
 
-| Kullanıcı | Yapmak istediği iş | Başarı işareti |
+| User | Job | Observable success |
 |---|---|---|
-| Mac sahibi | Hangi modeli çalıştırabileceğini anlamak, yüklemek ve yerel kullanmak | Hesap açmadan, model ediniminden sonra internet olmadan sohbet edebilir. |
-| Deney yapan geliştirici | Aynı istemi farklı ayarlarla karşılaştırmak | Her yanıtın hangi ayarlar ve işlemciyle üretildiğini, hızını ve neden bittiğini görebilir. |
-| Model sağlayıcısı | Tek bir modeli kontrollü biçimde paylaşmak | Kimin erişim izni olduğunu, etkin isteği ve paylaşımın gerçekten ne zaman durduğunu anlayabilir. |
-| Web uygulaması geliştiricisi | Kendi sunucusundan standart HTTP çağrısı yapmak | OIN kurulumu veya model indirmeden yanıt, akış ve anlaşılır hata alabilir. |
+| Mac owner | Identify a suitable model, load it and use it locally | Chat without an account and without internet access after acquisition. |
+| Developer running experiments | Compare the same prompt across settings | See the settings and actual processor, speed and finish reason for each response. |
+| Model provider | Share one model with controlled access | Identify who has access, which request is active and when sharing actually stops. |
+| Web developer | Make a standard HTTP request from an existing server | Receive an answer, stream or intelligible error without installing OIN or downloading weights. |
 
-Araştırmacılar ve topluluk projeleri uzun vadeli yararlanıcılar. İlk pilotta iki rolü aynı kişi iki cihazla sınayabilir. Pilot, dış kullanıcı talebini veya sosyal etkiyi doğrulamaz.
+Researchers and community projects are long-term beneficiaries. In the first pilot one person can exercise both roles using two devices. External demand and social impact require separate evidence.
 
-## 3. İlk sürümün sınırı
+## 3. First release scope
 
-**Önerilen en küçük uçtan uca kapsam** — Apple Silicon masaüstü uygulaması, doğrulanmış bir GGUF metin modeli, CPU ve Metal, ayrıntılı ayarlar, yerel sohbet, tek aktif üretim, bir özel ağdaki yetkili web sunucusu ve oturumluk ölçümler. Model ağırlıkları sağlayıcıda kalır. Web sunucusu kabul testinin tüketicisidir.
+The minimum end-to-end scope consists of an Apple Silicon desktop application, a verified GGUF text model, CPU and Metal inference, detailed settings, local chat, one active generation, an authorized web server on a private network, and per-session measurements. Model weights remain with the provider. The web server acts as the acceptance-test consumer.
 
-**Sonraki ürün** — Farklı ağlardaki node’ları bulma ve yönlendirme, merkezi ters vekil, hesaplar, ödeme, bağış, kotalar ve havuz yönetimi. İlk sürümde cihazlar arası model bölme, uzaktan kod çalıştırma, eğitim, genel GPU kiralama, Windows/Linux, başsız servis ve ticari hizmet garantisi kapsam dışı önerilir.
+Later phases cover cross-network discovery and routing, a central reverse proxy, accounts, payments, donations, quotas and pool management. Other proposed exclusions from the first release include cross-device model partitioning, remote code execution, training, general GPU rentals, Windows/Linux, a standalone headless service and commercial service guarantees.
 
-## 4. İlk kullanım ve ekranların görevleri
+## 4. First use and screen responsibilities
 
-Bu bölüm gezinme ve davranış taslağıdır. Görsel tasarım, ekran sayısı ve frontend teknolojisi ayrı onaylanacak.
+The approved English layout has persistent navigation, a central workspace and a settings panel. The product behaviors below apply across its screens.
 
-| Alan | İlk görünüm ve temel eylem | Kullanıcıyı çıkmazda bırakmayan davranış |
+| Area | First view and main actions | Recovery and visibility |
 |---|---|---|
-| Başlangıç | Model yoksa edinme seçeneği. Model varsa adı, hazır olma durumu, gerçek işlemci ve paylaşım durumu | Model olmadan da ayar açıklamaları ve yardım erişilebilir. Paylaşım kendiliğinden başlamaz. |
-| Modeller | Kaynak, sürüm, boyut, quantization, lisans bilgisi ve doğrulama durumunu gör. İndir, içe aktar, yükle veya kaldır | İptal düğmesi aktarım boyunca çalışır. Silme yalnız yönetilen kopyayı etkiler. Hata sağlam dosyayı bozmaz. |
-| Inference ayarları | Yükleme ve üretim ayarlarını ayır. Etkin değer, taslak, kaynak ve uygulanma anını göster | Geçersiz değerin yanında nedenini açıkla. Yeniden yükleme veya paylaşım kesintisi gerekiyorsa önceden bildir. |
-| Playground | Sistem istemi, mesaj geçmişi, akış, durdur, yeniden dene, temizle | Reddedilen mesaj taslağa döner. Yeniden deneme aynı kullanıcı turunu çoğaltmaz. Hatalı üretim başarılı gibi görünmez. |
-| API ve paylaşım | Modeli ve erişim alanını seç, aç, bağlantıyı sınayıp erişimi iptal et | Port doluysa kapalı kalır. Bağlantı bilgileriyle paylaşımın yerel mi uzak mı olduğu açıkça görünür. |
-| Ölçümler | Model yükleme ve istek sonuçlarını ilgili ekranlarda göster | Ölçülemeyen değer açıkça belirtilir. Eski modelin ölçümleri aktif modele aitmiş gibi gösterilmez. |
+| Start | Offer acquisition when empty. Otherwise show the model name, readiness, actual processor and sharing state. | Keep help and settings explanations accessible without a model. Sharing starts off. |
+| Models | Show source, revision, size, quantization, license and verification. Download, import, load and remove. | Keep cancel available during transfer. Removing a managed copy preserves the original. Errors preserve a sound file. |
+| Inference settings | Separate load and generation fields. Show effective and draft values, their source and when they apply. | Explain invalid values alongside the field. Warn before a reload or interruption to sharing. |
+| Playground | System prompt, message history, streaming, stop, retry and clear. | Restore a rejected message to the draft. Retry uses the same user turn. Report generation failures accurately. |
+| API and sharing | Select a model and access scope, enable, test connectivity and revoke access. | Stay off if the port is busy. Show connection details and whether access is local or remote. |
+| Measurements | Show model loading and request outcomes in context. | Mark missing measurements clearly and associate each result with its own model. |
 
-**İlk kez açan kişi için yol** — Modeli edin → yükle → yerel soru sor → tek ayarı değiştir ve karşılaştır → API’yi aynı Mac’te dene → ikinci cihaza izin ver → paylaşımı kapat → yerel sohbeti sürdür. Uzak erişim yerel kullanım için zorunlu bir kurulum adımı olamaz.
+A first-time user obtains and loads the model, asks a local question, changes one setting and compares, tries the API on the same Mac, authorizes a second device, stops sharing and returns to local chat. Local use requires no remote setup.
 
-## 5. Ayrıntılı inference ayarları
+## 5. Detailed inference settings
 
-Ayar ekranı ilk sürümün ana özelliklerinden biridir. Her kontrolün amacı, birimi, geçerli aralığı, etkin değeri, varsayılana dönüşü ve etkilediği kaynak açıklanır. Model veya motorun desteklemediği seçenek neden kullanılamadığıyla birlikte gösterilir. Sabit değerler düzenlenebilir gibi sunulmaz.
+The settings panel is a core release feature. Explain each control's purpose, unit, range, effective value, reset behavior and resource impact. Explain unavailable engine or model options and show fixed values as read-only.
 
-| Önerilen P0 kontrol | Ne zaman uygulanır? | Kullanıcının doğrulayacağı davranış |
+| P0 control | Applies | What the user can verify |
 |---|---|---|
-| CPU / Metal seçimi | Yüklemede | İstenen ve gerçekten kullanılan işlemci ayrı görünür. Metal kullanılamıyorsa nedeni ve CPU ile tekrar deneme seçeneği gösterilir. |
-| Context uzunluğu | Yüklemede | Token cinsinden kapasite ve tahmini bellek değişir. Mesaj şablonu ve beklenen çıktı da bütçeye dahildir. |
-| CPU thread sayısı | Yüklemede | Etkin değer motorla eşleşir. Desteklenmeyen değer uygulanmaz. |
-| GPU’ya aktarılan katmanlar | Yüklemede | Metal için otomatik veya desteklenen katman sayısı. Gerçekte aktarılan sayı ya da ölçümün bulunmadığı gösterilir. |
-| Sistem istemi | Sonraki yerel istek | Model talimatının kapsadığı konuşma açıklanır. Uzak istek bu talimatı miras almaz. |
-| Maksimum çıktı tokenı | Sonraki istek | Sınıra ulaşma ve modelin doğal bitişi ayrı gösterilir. |
-| Temperature, Top-P, Top-K | Sonraki istek | Açıklama ve etkin değer görünür. Greedy modunda etkisiz kontroller işaretlenir. |
-| Seed, tekrar cezası | Sonraki istek | Deneyde kullanılan değer kaydedilir. Farklı cihazlarda birebir aynı çıktı garanti edilmez. |
-| Durdurma dizileri | Sonraki istek | Eşleşmede üretim sonlanır. Dizi birden çok parçaya bölünse de çıktı doğru kesilir. |
+| CPU / Metal | At load | Show requested and actual processor separately. If Metal is unavailable, explain why and offer a CPU retry. |
+| Context length | At load | Capacity in tokens and estimated memory change. Include the message template and expected output in the budget. |
+| CPU thread count | At load | The effective value matches the engine. Reject unsupported values. |
+| GPU layers | At load | Allow automatic or a supported count on Metal. Show observed layer offload or indicate unavailable measurement. |
+| System prompt | Next local request | State which conversation the instruction covers. Remote requests have their own instructions. |
+| Maximum output tokens | Next request | Distinguish length limit from natural end. |
+| Temperature, Top-P, Top-K | Next request | Explain the effective value. Mark controls that have no effect in greedy mode. |
+| Seed and repeat penalty | Next request | Record values used in the experiment. Reproducibility may vary across devices. |
+| Stop strings | Next request | End on a match and trim output correctly even across chunk boundaries. |
 
-**Ayarların yaşam döngüsü**
+**Settings lifecycle**
 
-1. Düzenleme taslağı çalışan üretimi değiştirmez. Uygula öncesinde alan ilişkileri ve motor kapasitesi doğrulanır.
-2. Yeniden yükleme gereken ayarlar açıkça işaretlenir. Paylaşım açıksa kullanıcıdan önce durdurması istenir. Başarısız yükleme sonrasında gerçek model durumu ve son geçerli ayarlarla tekrar deneme görünür.
-3. Öneri olarak model başına son geçerli, hassas olmayan ayarlar saklanır. Sohbet, sistem istemi ve erişim anahtarı bu kayda girmez.
-4. Uzak uygulama yalnızca belgelenen üretim alanlarını isteğe özel değiştirebilir. Sağlayıcının sınırlarını aşarsa istek reddedilir. İstek hiçbir yerel varsayılanı değiştiremez.
-5. Karşılaştırma için aynı oturumdaki iki çalıştırmada model kimliği, etkin ayarlar, süreler, token sayısı ve bitiş nedeni yan yana incelenebilir. Deneyde bir defada tek değişken değiştirilir.
+1. Edits form a draft during active generation. Validate relationships between fields and engine capacity before applying.
+2. Mark settings that require a reload. If sharing is active, ask the user to stop it first. On load failure, show the actual model state and allow retry with the last valid values.
+3. The proposal persists the last valid non-sensitive settings per model. Keep conversations, system prompts and credentials out of that record.
+4. A remote application can override only documented generation fields for its own request. Reject values beyond the provider's limits. Local defaults persist across remote requests.
+5. Compare model ID, effective settings, timings, token counts and finish reason for two runs in the same session. Change one variable per experiment.
 
-**P1 adayları** — İsimli preset’ler, batch ve micro-batch, KV cache türü ve konumu, Flash Attention, mmap, mlock, Min-P, frequency/presence penalty, özel chat template ve yapılandırılmış çıktı. Bunların hangisinin ilk gün gerekli olduğu D3’te kararlaştırılacak.
+**P1 candidates.** Named presets, batch and micro-batch size, KV cache type and location, Flash Attention, mmap, mlock, Min-P, frequency and presence penalties, a custom chat template and structured output. D3 leaves these for later review.
 
-## 6. Model ve üretim davranışı
+## 6. Model and generation behavior
 
-- İlk referans model denetimde çalışan Qwen2.5-1.5B-Instruct Q4_K_M. Format, şablon ve motor uyumluluğu sınanmayan modeller destekleniyor diye listelenmez. Özet doğrulaması modelin güvenilirliğini tek başına kanıtlamaz.
-- Kaynak ve boyut indirmeden önce gösterilir. Kullanıcı indirmeyi başlatır. Yerel dosyada referans özeti yoksa risk onayı istenir. Hasarlı veya desteklenmeyen dosya hazır duruma geçemez.
-- Model durumu boş, yükleniyor, hazır, üretiyor veya hata olarak izlenir. Paylaşım durumu ayrıca kapalı, yalnız bu Mac, özel ağ veya durduruluyor olarak gösterilir. Eski oturumun olayı yeni oturumu değiştiremez.
-- Tek aktif üretim önerisinde ilk kabul edilen istek tamamlanır. İkinci uzak çağrı 429 alır. Yerel kullanıcı çalışan isteği görebilir ve durdurabilir. Uzak kullanıcı başka isteği iptal edemez.
-- İptalde yeni token gösterimi kesilir. Motor tekrar yükleme gerektiriyorsa arayüz bunu söyler. Konuşma ve ayarlar kaybolmadan yeniden üretim mümkün olmalıdır.
-- Gerçek bağlam kapasitesini aşan istem sessizce kırpılmaz. Kullanıcıya geçmişi azaltma, bağlamı değiştirme veya çıktı limitini düşürme seçenekleri sunulur.
+- The reference model is Qwen2.5-1.5B-Instruct Q4_K_M, exercised in the original audit. Declare support only after verifying format, template and engine compatibility. A digest verifies bytes, while provenance requires additional evidence.
+- Show source and size before a user starts a download. Ask for consent to the risk of importing a local file without a reference digest. Damaged or unsupported files cannot become ready.
+- Track model state as empty, loading, ready, generating or error. Track sharing separately as off, this Mac only, private network or stopping. Reject events from an earlier session.
+- Under the proposed single-generation policy, the first accepted request runs. A second remote request receives 429. The local user can see and stop an active request. A remote caller cannot cancel someone else's request.
+- Stop displaying new tokens after cancellation. If the engine requires a reload, tell the user. Retrying should retain the conversation and settings.
+- Reject prompts exceeding actual context capacity. Offer to shorten history, change context or lower the output budget.
 
-## 7. API ve veri sınırı
+## 7. API and data boundaries
 
-İlk öneri OpenAI biçiminde sınırlı bir metin API’si. Aşağıdaki sözleşme hedef davranıştır. Mevcut prototipte ürün HTTP sunucusu yoktur. Anthropic Messages desteği aynı çekirdeğe ikinci bir çağrı biçimi olarak değerlendirilecek.
+D2 selects a limited OpenAI-style text API. The exported prototype had no product HTTP server. Anthropic Messages could later expose the same core through a second contract.
 
-| İşlem | Önerilen kabul sözleşmesi |
+| Operation | Acceptance contract |
 |---|---|
-| GET /v1/models | Yetkili çağrıda yalnız paylaşılabilir etkin modelin kararlı kimliği. Hazır model yoksa boş liste. Yerel dosya yolları ve arşiv görünmez. |
-| POST /v1/chat/completions | model ve sıralı messages zorunlu. system, user, assistant rolleri ve düz metin. İsteğe bağlı stream, temperature, top_p, max_tokens, stop. Desteklenmeyen alanlar anlaşılır hatayla reddedilir. |
-| Tek yanıt | choices[0].message.content, finish_reason ve ölçülebilen token kullanımını döndürür. |
-| Akış | SSE ile sıralı delta.content, bitiş nedeni ve normal bitişte tek [DONE]. Kopma veya motor hatasında sahte başarı yok. |
-| Hatalar | 400 geçersiz alan veya bağlam, 401 geçersiz yetki, 404 paylaşılmayan model, 429 meşgul, 503 motor hazır değil. Kapanmış sunucuda yeni bağlantı kabul edilmez. |
+| GET /v1/models | With authorization, list only the stable ID of the active shareable model. Return an empty list when no model is ready. Keep local paths and the model archive private. |
+| POST /v1/chat/completions | Require model and ordered messages. Support plain text with system, user and assistant roles. Optional fields include stream, temperature, top_p, max_tokens and stop. Return a clear error for unsupported fields. |
+| Single response | Return choices[0].message.content, finish_reason and measurable token usage. |
+| Streaming | Ordered SSE delta.content, a finish reason and exactly one [DONE] on normal completion. Report a disconnect or engine failure without signalling normal completion. |
+| Errors | 400 for invalid fields or context, 401 for invalid authorization, 404 for an unshared model, 429 when busy, 503 if the engine is unavailable. A stopped server refuses new connections. |
 
-**Erişim önerisi** — Uygulama kapalı paylaşımla başlar. Sağlayıcı model, arayüz ve portu seçer. Özel ağ erişimi ayrıca açılır. İlk pilotta doğrulanmış HTTPS ve iptal edilebilir oturum anahtarı önerilir. İstemci, sunucunun kimliğini doğrulamadan anahtar veya istem iletmez. Anahtar web sunucusunda tutulur. Tarayıcıya gönderilmez. İlk eşleştirme deneyimi M0’da tasarlanır.
+**Access.** Start with sharing off. The provider selects model, interface and port and opts into private-network access separately. The proposed pilot uses verified HTTPS and a revocable session credential. Authenticate the provider before transmitting the credential or prompt. Keep the credential on the consuming web server and out of the browser. Initial pairing belongs in the M0 design.
 
-**Sınırlar** — API üzerinden dosya, model yönetimi, geçmiş veya işletim sistemi komutu erişimi verilmez. İstek boyutu, çıktı ve süre sınırları belgelenir. Model değiştirme, yetki iptali veya paylaşımı kapatma sonrası eski izin başka modele taşınmaz. Paylaşımı kapatmak uzak üretimi sonlandırır ve dinleyiciyi bırakır. Devam eden yerel üretim korunur.
+**Limits.** Expose inference only. Keep files, model management, conversation history and operating system commands private. Document limits on request size, output and duration. Changing model, revoking permission or stopping sharing invalidates the old authorization. Stopping sharing ends remote generation, releases the listener and preserves ongoing local generation.
 
-**Gizlilik** — Sağlayıcı cihazın uzak istemi işleyeceği tüketiciye açıklanır. Yerel ve uzak konuşmalar ayrı tutulur. Normal günlükler, hata raporları ve ölçümler ham istem, yanıt veya anahtar içermez. Ürün sahibi onayı olmadan dış telemetri yok. İlk testlerde sentetik içerik kullanılır.
+**Privacy.** Explain that the provider's device processes the remote prompt. Keep remote and local conversations separate. Exclude raw prompts, responses and keys from normal logs, errors and metrics. External telemetry requires owner approval. Use synthetic content for initial tests.
 
-## 8. Ölçüm ve öğrenme
+## 8. Measurement and learning
 
-| Ölçüm | Tanım ve kullanım |
+| Metric | Definition and use |
 |---|---|
-| Yükleme süresi | Yükle komutundan model hazır olayına kadar. Dosya hazırlığı dahil olduğu belirtilir. |
-| İlk içerik gecikmesi | İstek kabulünden ilk boş olmayan metin parçasına kadar. Uzak tüketicide ölçülen toplam süre ayrıca gösterilir. |
-| Üretim hızı | İlk token sonrası üretilen token sayısı / geçen saniye. Yetersiz örnekte değer gösterilmez. |
-| Bellek | Tahmin ve ölçülmüş tepe ayrı. Ölçümün hangi süreçleri kapsadığı belirtilir. Birleşik bellek iki kez sayılmaz. |
-| İstek sonucu | Yerel/uzak kaynak, model, gerçek işlemci, giriş/çıkış tokenı, bitiş nedeni ve başarı/iptal/hata. Bunlar faturalandırma kaydı değildir. |
+| Load time | From load command to model-ready event. Indicate whether file preparation is included. |
+| Latency to first content | From request acceptance to first nonempty text. Also show total latency measured at the remote consumer. |
+| Generation speed | Number of tokens generated after the first token divided by elapsed seconds. Mark insufficient samples. |
+| Memory | Separate estimate and measured peak. Identify which processes the measurement covers and count unified memory once. |
+| Request outcome | Local or remote origin, model, actual processor, input and output tokens, finish reason and success, cancellation or error. These measurements serve session diagnostics and experiments. |
 
-CPU ve Metal aynı cihaz, model özeti, istem, bağlam ve örnekleme ayarlarıyla karşılaştırılır. Öneri her koşul için üç soğuk yükleme ve beş sıcak istek, medyan ve aralık raporu. Cihaz ve performans hedefleri ölçümden sonra birlikte belirlenir.
+Compare CPU and Metal on the same device, model digest, prompt, context and sampling settings. The proposed experiment uses three cold loads and five warm requests per condition and reports median and range. Select performance targets and device coverage together after measurement.
 
-## 9. MVP kabul oturumu
+## 9. MVP acceptance session
 
-1. İkinci bir Apple Silicon Mac’e geliştirme araçları gerektirmeden kurulumu dene. Modeli edin, kapat, internetsiz yeniden aç.
-2. Yerel sohbeti çalıştır. CPU ve Metal kullanımını doğrula. Aynı soruda çıktı sınırını değiştir ve bitiş nedenini karşılaştır.
-3. İptal, reddedilen istem, hatalı yükleme ve yeniden denemede arayüzün kullanılabilir kaldığını göster.
-4. Yerel API’yi ve ardından onaylanan ağ erişimini aç. Başka cihazdaki bağımsız web sunucusundan hem tek yanıt hem akış al. Yanlış anahtarla model bilgisi alınamadığını göster.
-5. Eşzamanlı istek, bağlantı kopması, paylaşımı kapatma ve eski anahtarın reddini sına. Yerel sohbete geri dön.
-6. [P0 özellik matrisi](FEATURES.md) için her sonucu cihaz, sürüm ve kanıtla işaretle. Çalıştırılmamış test açık kalır. P0’lar geçmeden ve ürün sahibi demoyu kabul etmeden MVP tamamlandı sayılmaz.
+1. Install on a second Apple Silicon Mac without development tools. Obtain the model, close the application and reopen offline.
+2. Run local chat. Verify CPU and Metal use. Change the output limit for the same question and compare finish reasons.
+3. Demonstrate recovery in the interface after cancellation, a rejected prompt, a failed load and a retry.
+4. Enable the local API, then the approved network scope. Obtain a single response and a stream from an independent web server on another device. Check denial of model information with an incorrect key.
+5. Exercise concurrent requests, disconnect, stopping sharing and old-key rejection. Return to local chat.
+6. Record each [P0 feature](FEATURES.md) with device, version and evidence. Leave unexecuted tests open. MVP completion requires passing P0s and the owner's demo acceptance.
 
-## 10. Birlikte kararlaştırılacak konular
+## 10. Product decisions
 
-| ID | Öneri | Alternatif ve etkisi |
+| ID | Decision or proposal | Alternative and effect |
 |---|---|---|
-| D1 · İlk erişim alanı | Aynı özel ağdaki iki cihaz | Farklı internet bağlantıları ilk sürümde istenirse erişim, kimlik ve bağlantı tasarımı M0’da genişler. |
-| D2 · API | Önce OpenAI biçiminde listeleme ve metin sohbeti | Anthropic Messages ilk sürümde gerekirse ayrı mesaj, akış ve hata testleri eklenir. |
-| D3 · Ayar derinliği | §5 tablosunun tamamı | KV cache, batch veya preset gibi P1 kontrolleri ilk güne alınabilir. |
-| D4 · Model seçimi | Sabit doğrulanmış başlangıç modeli ve uyumlu yerel GGUF | Tam Hugging Face araması ve farklı model aileleri için edinim ve şablon matrisi genişler. |
-| D5 · Uygulama ömrü | Pencere kapatılınca paylaşım sürüyorsa menü çubuğunda görünür kalsın. Tam çıkışta dursun. | Pencere kapanınca tüm paylaşımın durması daha basit. Arka plan servisi ayrı teslim. |
-| D6 · Eşzamanlılık | Tek model, tek üretim, kuyruk yok | Yerel otomatik öncelik, kuyruk veya eşzamanlı istek için farklı iptal ve bellek politikaları gerekir. |
-| D7 · Pilot ortamı | Eldeki iki Mac’te özel pilot | İlk cihazların çip, birleşik bellek ve macOS sürümlerini kaydet. Genel destek alt sınırını bu deneye dayanarak ayrıca seç. |
+| D1 · Initial network scope | Approved. Two devices on the same private network. | Different internet connections would expand access, identity and connection design in M0. |
+| D2 · API | Approved. Start with OpenAI-style model listing and text chat. | Adding Anthropic Messages would require separate message, stream and error tests. |
+| D3 · Settings depth | Approved. All controls in the §5 table. | KV cache, batch and presets are candidates for a later scope change. |
+| D4 · Model selection | Approved. Pinned verified starter model and compatible local GGUF import. | Full Hugging Face search and additional families would expand acquisition and template testing. |
+| D5 · Application lifetime | Proposed. If sharing continues after window close, keep a menu bar indicator. Full exit stops sharing. | Stopping all sharing on window close is simpler. A background service would be a separate delivery. |
+| D6 · Concurrency | Proposed. One model, one generation, no queue. | Automatic local priority, queuing or concurrent requests require different cancellation and memory policies. |
+| D7 · Pilot environment | Proposed. A private pilot on two available Macs. | Record chip, unified memory and macOS on the first devices. Use the experiment to select a general support floor separately. |
 
-İlk inceleme için D1–D4 yeterli. D5–D7 ve erişim deneyimi tasarım oturumunda kapanabilir. PRD onayı görsel tasarım, commit, yayın veya dağıtım izni vermez.
+D1–D4 settled the initial review. D5–D7 and pairing details remain open. The owner separately approved the proposed visual layout and authorized development, commits, normal pushes and GitHub Actions artifacts for this delivery.

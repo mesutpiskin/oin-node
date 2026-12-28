@@ -1,33 +1,33 @@
-# Open Inference Network · Vizyon ve amaç
+# Open Inference Network · Vision and purpose
 
-## Vizyon
+## Vision
 
-Yapay zekâ modellerini kullanma imkânını daha fazla insana ulaştırmak için kişisel bilgisayarlarda ve sunucularda bulunan işlem gücünü, sahiplerinin izniyle paylaşılabilen bir inference ağına dönüştürmek.
+Make AI models accessible to more people by letting owners of personal computers and servers share computing capacity through an inference network.
 
-## Amacımız
+## Purpose
 
-Donanım sahipleri kendi seçtikleri modelleri çalıştırabilsin, üretim ayarlarını kontrol edebilsin ve modellerini başkalarının uygulamalarına açabilsin. Güçlü bir GPU’ya veya yeterli bütçeye sahip olmayan araştırmacılar, akademisyenler ve topluluk projeleri de bu modellerden yararlanabilsin. Uzun vadede hem gönüllü katkıyı hem ücretli hizmeti desteklemek istiyoruz.
+Hardware owners should be able to choose and run models, control generation settings and grant other applications access. Researchers, academics and community projects with limited budgets or GPU capacity should be able to use those models. The long-term goal includes volunteer contributions and paid services.
 
-Bu aynı zamanda bir öğrenme projesi. Ürün sahibi teknik kararların ve deneylerin içinde olacak. Modelin nasıl yüklendiğini, bir istemin nasıl yanıta dönüştüğünü ve ayarların hız, bellek ve çıktı üzerindeki etkilerini gerçek cihazlarda birlikte inceleyeceğiz.
+This is also a learning project. The product owner will take part in technical decisions and experiments. Together we will examine how a model loads, how a prompt becomes a response and how settings affect speed, memory and output on real devices.
 
-## İlk ürün · OIN Node
+## First product · OIN Node
 
-OIN Node, bilgisayara kurulabilen ve merkezi OIN hizmeti olmadan çalışabilen bir inference uygulamasıdır. İlk hedef Apple Silicon M serisi Mac’lerdir. LM Studio, yerel model yönetimi ve kullanım deneyimi için referanstır. Görsel tasarım henüz onaylanmadı.
+OIN Node is an installable inference application that runs independently of a central OIN service. The first target is Apple Silicon M-series Macs. LM Studio is a reference for local model management and usability. The owner approved the proposed OIN desktop layout, with navigation, a central work area and a settings panel. The application and repository use English.
 
-İlk MVP’de kullanıcı şunları yapabilmeli.
+The first MVP should let the user:
 
-1. Hugging Face’ten edindiği uyumlu bir modeli Mac’inde yükleyip yerel olarak çalıştırmak ve Apple GPU kullanımını gözlemlemek.
-2. Ayrıntılı bir ekrandan model yükleme, bağlam ve yanıt üretme ayarlarını değiştirmek, etkilerini yerel sohbetle karşılaştırmak.
-3. Seçtiği modeli standart bir HTTP API üzerinden yetkili uygulamalara açmak ve paylaşımı durdurmak. OpenAI ve Anthropic Messages (Claude) popüler sözleşme örnekleridir. İlk sürümün destekleyeceği uçlar henüz kesinleşmedi.
+1. Load a compatible model obtained from Hugging Face, run it locally and observe Apple GPU usage.
+2. Change model loading, context and generation settings in detail, then compare their effects in local chat.
+3. Grant authorized applications access to the selected model over a standard HTTP API, then stop sharing it. The first API supports OpenAI-style model listing and text chat. Anthropic Messages is a later candidate.
 
-**İlk başarı ölçütü** — Evdeki Mac Mini modeli çalıştırırken başka bir cihazdaki sıradan bir web sunucusu API üzerinden gerçek yanıt alabilmeli. Tüketicinin OIN kurması veya modeli indirmesi gerekmemeli. Paylaşım kapatılınca uzak erişim sona ermeli ve yerel kullanım sürebilmeli.
+**First success criterion.** A Mac mini at home runs the model and an ordinary web server on another device receives a real answer through the API. The consumer needs neither OIN nor model weights. Turning sharing off ends remote access and allows local use to continue.
 
-## Sonraki ürün · Open Inference Network
+## Later product · Open Inference Network
 
-İleride farklı bilgisayarlar ve sunucular OIN Node ile ağa katılabilecek. Proje sahibinin yönettiği merkezi ters vekil ve ara katman, yetkili kullanıcının isteğini uygun modele ve sağlayıcıya yönlendirecek. Erişim politikaları, kullanım ölçümü, ücretlendirme ve gönüllü kapasite tahsisi bu aşamada ele alınacak.
+Different computers and servers could eventually join the network through OIN Node. A central reverse proxy and middleware operated by the project owner would route authorized requests to a suitable provider and model. This phase would address access policies, usage metering, billing and allocation of volunteer capacity.
 
-Örneğin bir Mac Mini ve NVIDIA GPU’lu bir bilgisayar bağımsız modeller sunabilecek. Havuz, bu cihazların sunduğu inference kapasitesini bir araya getirecek. Başlangıçta her istek tek bir cihazda çalışacak. Cihazlar arasında model bölme, bellek birleştirme ve uzaktan genel amaçlı kod çalıştırma ilk MVP kapsamı dışında.
+For example, a Mac mini and a computer with an NVIDIA GPU could each serve a model. The pool would combine their available inference capacity. Initially each request would run on one device. Cross-device model partitioning, pooled memory and remote general-purpose code execution fall outside the first MVP.
 
-## Karar sınırları
+## Decision boundaries
 
-İlk odak Mac istemcisi ve doğrudan API erişimi. Merkezi altyapı, ödeme, diğer işletim sistemleri ve çok cihazlı paralel işlem sonraki aşamalara ait. Ağ erişiminin ilk kapsamı, API uyumluluk düzeyi, UI tasarımı, teknoloji tercihleri ve sürüm takvimi ayrıca kararlaştırılacak. Ürün sahibi tasarımı görüp onaylamadan UI uygulanmayacak.
+The first release focuses on the Mac client and direct API access on a private network. The owner approved two devices on one private network (D1), OpenAI-style listing and chat (D2), the core settings in PRD §5 (D3), and a pinned verified starter model plus compatible local GGUF import (D4). Broader infrastructure, payments, other operating systems and multi-device parallel computation belong to later phases. Technology choices and the release schedule are separate decisions. Present changes to the visual design for owner approval.

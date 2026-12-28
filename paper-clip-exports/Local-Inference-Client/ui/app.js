@@ -1,25 +1,618 @@
-import {captureControls,restoreControls} from './interaction.mjs';
-import {initial,snapshot,token,recovery,validPort,canGenerate,commandArgs,beginCancel,done} from './state.mjs';
-const $=s=>document.querySelector(s);let s=initial(),page='home',draft='',context=2048;let pending=false;let selected=null;
-const bridge=window.__TAURI__;const invoke=bridge?.core?.invoke;const listen=bridge?.event?.listen;
-const el=(tag,text,attrs={})=>{const n=document.createElement(tag);if(text!==null)n.textContent=text;for(const [k,v]of Object.entries(attrs))n.setAttribute(k,v);return n;};
-function fail(e){const n=$('#error');n.replaceChildren(el('strong','İşlem tamamlanamadı'),el('p',recovery(e?.code)));const b=el('button','Durumu yenile');b.onclick=refresh;n.append(b);n.hidden=false;}
-async function call(command,args={}){if(!invoke)throw {code:'UNAVAILABLE'};try{return await invoke(command,command==='client_snapshot'?args:commandArgs(s,args));}catch(e){if(e?.code==='STALE_SESSION'&&command!=='client_snapshot')await refresh();throw e;}}
-async function action(command,args={}){if(pending)return;pending=true;render();try{$('#error').hidden=true;await call(command,args);await refresh();}catch(e){await refresh();fail(e);}finally{pending=false;render();}}
-async function refresh(){try{s=snapshot(s,await call('client_snapshot'));render();}catch(e){fail(e);$('#status').textContent='Masaüstü bağlantısı yok';}}
-function button(label,fn,disabled=false){const n=el('button',label);n.disabled=pending||disabled;n.onclick=fn;return n;}
-function card(title,desc){const n=el('article',null,{class:'card'});n.append(el('h2',title),el('p',desc));return n;}
-function field(parent,label,node){const id='field-'+({Model:'model','Bağlam sınırı (token)':'context',Mesaj:'composer',Port:'port'}[label]);node.id=id;parent.append(el('label',label,{for:id}),node);return node;}
-function render(){const controls=captureControls($('#view'));const v=$('#view');v.replaceChildren();for(const b of document.querySelectorAll('[data-page]')){if(b.dataset.page===page)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');}$('#status').textContent=s.connected?(s.busy?'Üretim sürüyor':s.model?.status==='ready'?'Model hazır':'Model yüklenmedi')+' · API '+(s.api.enabled?'açık':'kapalı'):'Masaüstü bağlantısı yok';
- const titles={home:'Cihazınızda düşünmeye başlayın',models:'Modeller',hardware:'Donanım ve yükleme',chat:'Yerel sohbet',api:'Yerel API',privacy:'Gizlilik ve ölçüm'};v.append(el('h1',titles[page]));
- if(page==='home'){v.append(el('p','Modelinizi ekleyin, kapasiteyi kontrol edin ve çevrimdışı sohbet edin. Sohbet için API açmanız gerekmez.'));const g=el('div',null,{class:'grid'});for(const [p,t,d]of [['models','01–02 · Model ekle','Yerel GGUF seçin veya doğrulanmış katalogdan indirin.'],['hardware','03 · Kapasiteyi kontrol et','Bellek ihtiyacını görün ve modeli yükleyin.'],['chat','04 · Sohbet et','Yanıtı akışla alın, durdurun ve yeniden deneyin.'],['api','05–06 · İlk API çağrısı','Güvenli oturum açın ve yerel denemeyi çalıştırın.']]){const c=card(t,d);c.append(button('Aç',()=>navigate(p)));g.append(c);}v.append(g);}
- if(page==='models'){const local=card('Yerel dosya','Tek dosyalı GGUF. Orijinal dosyanız değiştirilmez.');local.append(button('GGUF dosyası seç',async()=>{try{const generation=s.generation;selected=await call('model_pick');if(!selected)return;if(generation!==s.generation)throw {code:'STALE_SESSION'};selected.expectedGeneration=generation;if(selected.trustedDigest){await action('model_import',{expectedGeneration:selected.expectedGeneration,selectionId:selected.selectionId,acceptUnverified:false});}else{$('#confirm').showModal();}}catch(e){fail(e);}},!s.connected));v.append(local);for(const m of s.models){const c=card(m.name,m.status);c.append(el('small','Kimlik: '+m.id),button('Kapasite ve yükleme',()=>{selected=m;navigate('hardware');}),button('Kayıttan kaldır',()=>{if(window.confirm('Modelin yönetilen kopyası silinsin mi? Orijinal dosya korunur.'))action('model_remove',{modelId:m.id});},s.busy||s.model?.id===m.id));v.append(c);}v.append(el('h2','Doğrulanmış katalog'));if(!s.catalog.length)v.append(el('p','Katalog mevcut değil. Yerel dosyayla çevrimdışı devam edebilirsiniz.'));for(const m of s.catalog){const c=card(m.name,'Kullanıcı başlatmadan indirme yapılmaz.');const dl=el('dl');for(const k of ['source','publisher','revision','license','size','quantization','sha256'])dl.append(el('dt',k),el('dd',String(m[k]??'Bilgi eksik')));c.append(dl,button('İndir ve doğrula',()=>action('model_download',{catalogId:m.id}),!m.sha256||!m.revision||!s.connected));v.append(c);}if(s.download){const c=card('İndirme',s.download.status);const p=el('progress',null,{max:'100',value:String(s.download.percent??0),'aria-label':'İndirme ilerlemesi'});c.append(p,button('İptal et ve geçici dosyayı temizle',()=>action('download_cancel')));v.append(c);}}
- if(page==='hardware'){const h=s.hardware;const c=card('Yükleme öncesi kapasite','Tahminler kesin sınır değildir. Yükleme başarısız olursa bağlamı kısaltabilirsiniz.');for(const [label,key]of [['Cihaz','device'],['Boş bellek','availableMemory'],['Tahmini ihtiyaç','estimatedMemory'],['Gerçek işlemci','backend'],['CPU dönüş nedeni','fallbackReason']])c.append(el('p',label+': '+(h[key]??'Henüz ölçülmedi')));const select=el('select');for(const m of s.models){const o=el('option',m.name,{value:m.id});o.selected=selected?.id===m.id;select.append(o);}select.onchange=()=>{selected=s.models.find(m=>m.id===select.value);};field(c,'Model',select);const input=el('input',null,{type:'number',min:'128',max:String(h.maxContext??32768),step:'128',value:String(context)});input.oninput=()=>{context=Number(input.value);};field(c,'Bağlam sınırı (token)',input);c.append(button('İhtiyacı hesapla',()=>action('model_estimate',{modelId:select.value,context}),!select.value),button('Modeli yükle',()=>{if(Number.isInteger(context)&&context>=128&&context<=(h.maxContext??32768))action('model_load',{modelId:select.value,context});else fail({code:'OUT_OF_MEMORY'});},!select.value||s.busy||!Number.isInteger(context)||context<128||context>(h.maxContext??32768)),button('Dosyayı koruyarak boşalt',()=>action('model_unload'),!s.model||s.busy));v.append(c);}
- if(page==='chat'){v.append(el('p','Sohbet yalnız bellekte tutulur; uygulamayı kapatınca silinir.'));const log=el('div',null,{role:'log','aria-label':'Sohbet mesajları','aria-live':'off'});s.messages.forEach(m=>log.append(el('div',(m.role==='user'?'Siz: ':'Model: ')+m.text,{class:'message'})));v.append(log);const form=el('form');const area=el('textarea',null,{maxlength:'32000',placeholder:'Bir mesaj yazın…'});area.value=draft;area.oninput=()=>draft=area.value;field(form,'Mesaj',area);const send=button('Gönder',()=>{},!canGenerate(s));send.type='submit';form.append(send);form.onsubmit=async e=>{e.preventDefault();if(!draft.trim()||!canGenerate(s))return;const text=draft;draft='';$('#field-composer').value='';s={...s,busy:true,sequence:0,suppressOutput:false,requestId:crypto.randomUUID(),messages:[...s.messages,{role:'user',text},{role:'assistant',text:''}]};render();try{await call('chat_start',{requestId:s.requestId,modelId:s.model.id,messages:s.messages.slice(0,-1).map(m=>({role:m.role,content:m.text})),context});}catch(e){await refresh();fail(e);render();}};v.append(form,button('Üretimi durdur',()=>{const requestId=s.requestId;s=beginCancel(s);action('chat_cancel',{requestId});},!s.busy),button('Son mesajı yeniden dene',()=>{const m=s.messages.findLast(m=>m.role==='user');if(m){draft=m.text;const area=$('#field-composer');if(area)area.value=draft;render();}},s.busy||!s.messages.length),button('Sohbeti temizle',()=>{s.messages=[];draft='';$('#field-composer').value='';render();},s.busy));if(!canGenerate(s)&&!s.busy)v.append(el('p','Önce Donanım ekranından bir model yükleyin.'));}
- if(page==='api'){v.append(el('p','Her uygulama açılışında kapalıdır. Yalnız 127.0.0.1 üzerinde oturuma özel TLS ve Bearer ile açılır.'));const c=card(s.api.enabled?'Oturum açık':'API kapalı','Kimlik doğrulama başarısızsa anahtar ve içerik gönderilmez.');const port=el('input',null,{type:'number',min:'1024',max:'65535',value:String(s.api.port??8443)});field(c,'Port',port);const open=button('Güvenli oturum aç',()=>{if(!validPort(port.value)){fail({code:'PORT_IN_USE'});return;}action('api_open',{port:Number(port.value)});},s.api.enabled||!s.connected);c.append(open,button('API’yi kapat',()=>action('api_close'),!s.api.enabled));if(s.api.enabled){c.append(el('p','Adres: '+s.api.address),el('p','Anahtar: ••••••••'),el('p','Model kimliği: '+(s.model?.id??'Model yüklenmedi')),el('p','Alanlar: model, messages, stream'),button('GET → POST ilk denemeyi çalıştır',async()=>{try{const r=await call('api_probe');const out=$('#probe');out.textContent=JSON.stringify(r,null,2);}catch(e){fail(e);}},!canGenerate(s)),el('pre','Henüz denenmedi',{id:'probe'}),el('p','Dış istemci bağlantısı: güvenilir istemciyi yerel seçiciyle belirleyin. Oturum bilgileri özel süreç kanalıyla aktarılır.'),button('Güvenilir istemci seç ve aktar',()=>action('api_client_select')));}v.append(c);}
- if(page==='privacy'){v.append(card('07 · İçerik cihazınızda','Sohbet ve anahtarlar günlüklere, tanıya veya kalıcı önbelleğe yazılmaz. Model edinimi dışında dış bağlantı kurulmaz.'));const c=card('08 · Yerel ölçümler','Ölçümler bu oturuma aittir.');for(const [name,key]of [['Yükleme süresi','loadMs'],['İlk token süresi','firstTokenMs'],['Üretim (token/s)','tokensPerSecond'],['Tepe bellek (bayt)','peakMemoryBytes']])c.append(el('p',name+': '+(s.metrics[key]??'Henüz ölçülmedi')));v.append(c);}
- restoreControls(v,controls);}
-function navigate(p){page=p;render();$('#main').focus();}
-for(const b of document.querySelectorAll('[data-page]'))b.onclick=()=>navigate(b.dataset.page);
-$('#confirm').addEventListener('close',()=>{if($('#confirm').returnValue==='accept'&&selected)action('model_import',{expectedGeneration:selected.expectedGeneration,selectionId:selected.selectionId,acceptUnverified:true});});
-async function boot(){render();if(listen){await listen('client:state',e=>{try{s=snapshot(s,e.payload);render();}catch(err){fail(err);}});await listen('chat:token',e=>{s=token(s,e.payload);const log=document.querySelector('[role=log]');if(log)log.replaceChildren(...s.messages.map(m=>el('div',(m.role==='user'?'Siz: ':'Model: ')+m.text,{class:'message'})));});await listen('chat:done',e=>{s=done(s,e.payload);render();});await listen('client:error',e=>fail(e.payload));}await refresh();}boot().catch(fail);
+import {
+  initial,
+  snapshot,
+  recovery,
+  validPort,
+  commandArgs,
+} from "./state.mjs";
+import { captureControls, restoreControls } from "./interaction.mjs";
+const $ = (id) => document.getElementById(id);
+const bridge = window.__TAURI__;
+let state = initial(),
+  page = "models",
+  sharing = null,
+  current = null,
+  draft = "",
+  history = [],
+  runs = [],
+  pending = false;
+const defaults = {
+  backend: "Metal",
+  threads: 4,
+  context: 2048,
+  gpuLayers: "",
+  temperature: 0.7,
+  topP: 0.9,
+  topK: 40,
+  seed: 42,
+  repeatPenalty: 1,
+  maxTokens: 256,
+};
+function controls(values) {
+  for (const [id, value] of Object.entries(values))
+    if (id in defaults) $(id).value = value ?? "";
+  updateMode();
+}
+function updateMode() {
+  $("gpuLayers").disabled = $("backend").value === "CPU";
+  const greedy = Number($("temperature").value) === 0;
+  for (const id of ["topK", "topP", "seed"]) $(id).disabled = greedy;
+  $("greedy").textContent = greedy
+    ? "Greedy decoding ignores Top-P, Top-K and seed."
+    : "Higher values increase randomness.";
+}
+controls(defaults);
+$("backend").onchange = $("temperature").oninput = updateMode;
+$("reset").onclick = () => {
+  controls(defaults);
+  $("stops").value = "";
+  $("system").value = "";
+};
+function loading() {
+  const backend = $("backend").value;
+  return {
+    backend,
+    context: +$("context").value,
+    threads: +$("threads").value,
+    gpuLayers:
+      backend === "CPU" || !$("gpuLayers").value ? null : +$("gpuLayers").value,
+  };
+}
+function sampling() {
+  const values = { stop: $("stops").value.split("\n").filter(Boolean) };
+  for (const id of [
+    "maxTokens",
+    "temperature",
+    "topK",
+    "topP",
+    "seed",
+    "repeatPenalty",
+  ])
+    values[id] = +$(id).value;
+  return values;
+}
+function node(tag, text, cls) {
+  const n = document.createElement(tag);
+  if (text != null) n.textContent = text;
+  if (cls) n.className = cls;
+  return n;
+}
+function button(label, fn, disabled = false, cls) {
+  const b = node("button", label, cls);
+  b.disabled = disabled;
+  b.type = "button";
+  b.onclick = fn;
+  return b;
+}
+function call(name, args = {}) {
+  return bridge.core.invoke(name, commandArgs(state, args));
+}
+function fail(e) {
+  $("error").hidden = false;
+  $("error").textContent = (e?.code || "ERROR") + " · " + recovery(e?.code);
+}
+async function refresh() {
+  state = snapshot(state, await bridge.core.invoke("client_snapshot"));
+  render();
+}
+async function action(fn, interrupt = false) {
+  if (pending && !interrupt) return;
+  if (!interrupt) pending = true;
+  $("error").hidden = true;
+  render();
+  try {
+    await fn();
+  } catch (e) {
+    fail(e);
+  } finally {
+    if (!interrupt) pending = false;
+    try {
+      await refresh();
+    } catch (e) {
+      fail(e);
+    }
+  }
+}
+const modelName = (id) =>
+  state.catalog.find((m) => m.sha256 === id)?.name ||
+  "Local GGUF · " + id.slice(0, 10);
+function navigate(next) {
+  page = next;
+  $("view").replaceChildren();
+  $("error").hidden = true;
+  render();
+}
+for (const b of document.querySelectorAll("[data-page]"))
+  b.onclick = () => navigate(b.dataset.page);
+function load(modelId) {
+  if (!$("load").reportValidity()) return;
+  const settings = loading();
+  action(async () => {
+    await call("model_load", { modelId, context: settings.context, settings });
+    activeLoad = settings;
+    await save(modelId, settings, sampling());
+    if (historyModel !== modelId) {
+      history = [];
+      draft = "";
+      historyModel = modelId;
+    }
+    navigate("chat");
+  });
+}
+let historyModel = null,
+  activeLoad = null;
+async function save(modelId, settings, values) {
+  try {
+    await call("model_preferences", {
+      modelId,
+      settings,
+      sampling: { ...values, stop: [] },
+    });
+  } catch (e) {
+    fail(e);
+  }
+}
+async function restore(modelId) {
+  const data = await call("model_preferences", { modelId });
+  controls({ ...defaults, ...data?.settings, ...data?.sampling });
+}
+$("load").onsubmit = (e) => {
+  e.preventDefault();
+  if (state.model) load(state.model.id);
+};
+function models(view) {
+  view.append(
+    node("h2", "Models"),
+    node("p", "Choose a model, review the settings, then load it into memory."),
+  );
+  const catalog = state.catalog[0];
+  if (!catalog) return;
+  const card = node("article");
+  card.append(
+    node("h3", "Verified download"),
+    node("b", catalog.name),
+    node("p", "Hugging Face · Qwen · Q4_K_M · 1.12 GB · Apache-2.0"),
+    node("small", "Revision " + catalog.revision),
+    node("small", "SHA-256 " + catalog.sha256),
+  );
+  if (state.download)
+    card.append(
+      node("p", state.download.percent + "% · " + state.download.status),
+      button(
+        "Cancel download",
+        () => action(() => call("download_cancel"), true),
+        state.download.status === "cancelling",
+      ),
+    );
+  else if (!state.models.some((m) => m.id === catalog.sha256))
+    card.append(
+      button(
+        "Download",
+        () => action(() => call("model_download", { catalogId: catalog.id })),
+        pending,
+        "primary",
+      ),
+    );
+  else card.append(node("small", "Saved on this Mac"));
+  view.append(card, node("h3", "On this Mac"));
+  for (const m of state.models) {
+    const row = node("article");
+    const selected = m.id === state.model?.id;
+    row.append(
+      node("b", modelName(m.id)),
+      node("small", m.id),
+      button("Restore settings", () => action(() => restore(m.id)), pending),
+      button(
+        "Estimate memory",
+        () =>
+          action(() =>
+            call("model_estimate", {
+              modelId: m.id,
+              context: loading().context,
+            }),
+          ),
+        pending,
+      ),
+      button(
+        selected ? "Reload" : "Load",
+        () => load(m.id),
+        pending || !!sharing || state.busy,
+        "primary",
+      ),
+    );
+    if (selected)
+      row.append(
+        button(
+          "Unload",
+          () => action(() => call("model_unload")),
+          pending || !!sharing || state.busy,
+        ),
+      );
+    else
+      row.append(
+        button(
+          "Remove copy",
+          () => {
+            if (window.confirm("Remove this managed copy?"))
+              action(() => call("model_remove", { modelId: m.id }));
+          },
+          pending || state.busy,
+        ),
+      );
+    view.append(row);
+  }
+  if (state.hardware.estimatedMemory)
+    view.append(
+      node(
+        "small",
+        "Last estimate · " +
+          (state.hardware.estimatedMemory / 2 ** 30).toFixed(2) +
+          " GiB",
+      ),
+    );
+  view.append(
+    button(
+      "＋ Import local GGUF",
+      () =>
+        action(async () => {
+          const picked = await call("model_pick");
+          if (!picked) return;
+          const dialog = $("confirm");
+          dialog.returnValue = "cancel";
+          dialog.showModal();
+          await new Promise((resolve) => (dialog.onclose = resolve));
+          if (dialog.returnValue === "accept")
+            await call("model_import", {
+              selectionId: picked.selectionId,
+              acceptUnverified: true,
+            });
+        }),
+      pending,
+    ),
+  );
+}
+function metricText(m) {
+  return [
+    m.tokensPerSecond != null ? m.tokensPerSecond.toFixed(1) + " tok/s" : null,
+    m.firstTokenMs != null ? "First content " + m.firstTokenMs + " ms" : null,
+    m.completionTokens != null ? m.completionTokens + " output tokens" : null,
+    m.finishReason,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+function send(retry = false) {
+  if (current || pending || state.busy || state.model?.status !== "ready")
+    return;
+  if (!$("sampling").checkValidity()) {
+    $("sampling").querySelector("details").open = true;
+    $("sampling").reportValidity();
+    return;
+  }
+  const content = retry ? history.at(-2)?.content : draft.trim();
+  if (!content) return;
+  const base = retry ? history.slice(0, -2) : history;
+  const user = { role: "user", content };
+  const messages = [...base, user].map(({ role, content }) => ({
+    role,
+    content,
+  }));
+  if ($("system").value)
+    messages.unshift({ role: "system", content: $("system").value });
+  const id = crypto.randomUUID(),
+    options = sampling(),
+    modelId = state.model.id;
+  const turn = {
+    id,
+    base,
+    user,
+    text: "",
+    seq: 0,
+    options,
+    modelId,
+    hardware: { ...state.hardware },
+  };
+  current = turn;
+  draft = "";
+  $("composerText").value = "";
+  action(async () => {
+    try {
+      await call("chat_start", {
+        requestId: id,
+        modelId,
+        messages,
+        context: turn.hardware.context,
+        sampling: options,
+      });
+    } catch (e) {
+      if (current === turn) {
+        current = null;
+        draft = content;
+        if ($("composerText")) $("composerText").value = draft;
+      }
+      throw e;
+    }
+  });
+}
+function message(parent, role, content) {
+  const box = node("article");
+  const body = node("div", content, "message");
+  box.append(node("h3", role === "user" ? "You" : "Assistant"), body);
+  parent.append(box);
+  return body;
+}
+function chat(view) {
+  const top = node("div", null, "row");
+  top.append(
+    node("h2", "Local chat"),
+    button(
+      "＋ New chat",
+      () => {
+        history = [];
+        draft = "";
+        navigate("chat");
+      },
+      !!current,
+    ),
+  );
+  view.append(top);
+  if (state.model?.status !== "ready")
+    view.append(button("Load a model to start", () => navigate("models")));
+  for (const m of current?.base || history) {
+    message(view, m.role, m.content);
+    if (m.metrics) view.append(node("small", metricText(m.metrics)));
+  }
+  if (current) {
+    message(view, "user", current.user.content);
+    message(view, "assistant", current.text).id = "stream";
+  } else if (history.length)
+    view.append(button("↻ Retry", () => send(true), state.busy || pending));
+  const box = node("div");
+  box.id = "composer";
+  const field = node("textarea");
+  field.id = "composerText";
+  field.placeholder = "Message your local model…";
+  field.value = draft;
+  field.oninput = () => (draft = field.value);
+  field.onkeydown = (e) => {
+    if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+      e.preventDefault();
+      send();
+    }
+  };
+  const row = node("div", null, "row");
+  row.append(
+    node("small", "Shift + Enter for a new line"),
+    button(
+      "Send ↑",
+      () => send(),
+      pending || state.busy || !!current || state.model?.status !== "ready",
+      "primary",
+    ),
+  );
+  box.append(field, row);
+  view.append(box);
+}
+function api(view) {
+  view.append(
+    node("h2", "API sharing"),
+    node(
+      "p",
+      "Serve the loaded model to one request at a time. Remote conversations stay out of local chat.",
+    ),
+  );
+  if (sharing) {
+    view.append(
+      node("h3", "Listening"),
+      node("code", sharing.endpoint),
+      node("p", "GET /v1/models · POST /v1/chat/completions"),
+    );
+    if (sharing.token) {
+      const secret = node("input");
+      secret.type = "password";
+      secret.readOnly = true;
+      secret.value = sharing.token;
+      secret.setAttribute("aria-label", "Session token");
+      view.append(
+        secret,
+        button("Reveal / hide", () => {
+          secret.type = secret.type === "password" ? "text" : "password";
+          secret.select();
+        }),
+      );
+    } else view.append(node("p", "Reopen sharing to issue a new token."));
+    if (sharing.certificate) {
+      const cert = node("textarea");
+      cert.readOnly = true;
+      cert.value = sharing.certificate;
+      cert.setAttribute("aria-label", "TLS certificate");
+      view.append(
+        node(
+          "p",
+          "Transfer this certificate to the web server over a trusted channel. Pin it before sending the token.",
+        ),
+        cert,
+      );
+    }
+    view.append(
+      node(
+        "small",
+        "Keep the Bearer token on the server. Stopping sharing revokes it.",
+      ),
+      button(
+        "Stop sharing",
+        () =>
+          action(async () => {
+            await call("api_close");
+            sharing = null;
+          }, true),
+        false,
+        "primary",
+      ),
+    );
+    return;
+  }
+  const address = node("input");
+  address.id = "address";
+  address.value = "127.0.0.1";
+  const port = node("input");
+  port.id = "port";
+  port.value = "8443";
+  for (const [label, input] of [
+    ["Local IPv4 address", address],
+    ["Port", port],
+  ]) {
+    const l = node("label", label);
+    l.append(input);
+    view.append(l);
+  }
+  view.append(
+    node(
+      "p",
+      "127.0.0.1 uses HTTP on this Mac only. Enter this Mac’s private LAN address to enable HTTPS. Anyone with the session token and network access can use your model.",
+    ),
+    button(
+      "Start sharing",
+      () => {
+        if (!validPort(port.value)) return fail({ code: "BIND_FAILED" });
+        action(async () => {
+          sharing = await call("api_open", {
+            address: address.value,
+            port: +port.value,
+          });
+        });
+      },
+      pending || state.model?.status !== "ready" || state.busy,
+      "primary",
+    ),
+  );
+  if (state.model?.status !== "ready")
+    view.append(node("small", "Load a model first."));
+}
+function compare(view) {
+  view.append(
+    node("h2", "Compare runs"),
+    node(
+      "p",
+      "The latest two local responses appear here. Change one setting and retry the same prompt.",
+    ),
+  );
+  for (const r of runs) {
+    const card = node("article");
+    card.append(
+      node("b", modelName(r.modelId) + " · " + r.hardware.backend),
+      node("p", metricText(r.metrics)),
+      node(
+        "small",
+        r.hardware.context +
+          " context · " +
+          r.hardware.threads +
+          " threads · " +
+          (r.hardware.gpuLayers ?? "—") +
+          " GPU layers",
+      ),
+      node(
+        "small",
+        "Peak memory " +
+          (r.metrics.peakMemoryBytes
+            ? (r.metrics.peakMemoryBytes / 2 ** 20).toFixed(0) + " MiB"
+            : "unavailable"),
+      ),
+      node("code", JSON.stringify(r.options)),
+      node("p", r.text),
+    );
+    view.append(card);
+  }
+}
+function render() {
+  const m = state.model,
+    h = state.hardware;
+  $("model").textContent = m
+    ? modelName(m.id) + " · " + m.status
+    : "No model loaded";
+  $("status").textContent =
+    (h.backend || "Idle") + "　·　" + (sharing ? "API on" : "API off");
+  $("activity").textContent = state.busy
+    ? current
+      ? "Generating locally"
+      : "API request active"
+    : "";
+  $("stop").hidden = !state.busy;
+  $("apply").disabled = !m || state.busy || pending || !!sharing;
+  $("active").textContent = sharing
+    ? "Stop sharing before reloading."
+    : m?.status === "ready"
+      ? "Active · " +
+        h.backend +
+        " · " +
+        h.context +
+        " tokens · " +
+        h.threads +
+        " threads · " +
+        (h.gpuLayers ?? "—") +
+        " GPU layers · " +
+        state.metrics.loadMs +
+        " ms"
+      : "Changes take effect when loading.";
+  for (const b of document.querySelectorAll("[data-page]"))
+    b.classList.toggle("current", b.dataset.page === page);
+  const view = $("view");
+  const saved = captureControls(view).filter((c) =>
+    ["address", "port", "composerText"].includes(c.id),
+  );
+  view.replaceChildren();
+  ({ models, chat, api, compare })[page](view);
+  restoreControls(view, saved);
+}
+$("stop").onclick = () =>
+  action(() => call("chat_cancel", { requestId: state.requestId }), true);
+async function start() {
+  const listen = (name, fn) => bridge.event.listen(name, (e) => fn(e.payload));
+  await listen("client:state", (v) => {
+    state = snapshot(state, v);
+    render();
+  });
+  await listen("chat:token", (v) => {
+    if (
+      !current ||
+      v.generation !== state.generation ||
+      v.requestId !== current.id ||
+      v.sequence !== current.seq + 1
+    )
+      return;
+    current.seq++;
+    current.text += v.text;
+    if ($("stream")) $("stream").textContent = current.text;
+  });
+  await listen("chat:done", (v) => {
+    if (
+      !current ||
+      v.generation !== state.generation ||
+      v.requestId !== current.id
+    )
+      return;
+    const t = current;
+    current = null;
+    if (v.error || v.finishReason === "cancelled") {
+      draft = t.user.content;
+      if ($("composerText")) $("composerText").value = draft;
+      if (v.error && v.error !== "CANCELLED") fail({ code: v.error });
+    } else {
+      const metrics = { ...state.metrics, ...v };
+      history = [
+        ...t.base,
+        t.user,
+        { role: "assistant", content: t.text, metrics },
+      ];
+      if (activeLoad) void save(t.modelId, activeLoad, t.options);
+      runs = [{ ...t, base: undefined, metrics }, ...runs].slice(0, 2);
+    }
+    render();
+  });
+  await refresh();
+  if (state.models.length === 1) await restore(state.models[0].id);
+  const info = await call("api_probe");
+  if (info.enabled) sharing = info;
+  render();
+}
+start().catch(fail);

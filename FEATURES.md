@@ -1,42 +1,42 @@
-# OIN Node · Özellik ve kabul matrisi
+# OIN Node · Features and acceptance matrix
 
-[PRD](PRD.md) · [Yol haritası](ROADMAP.md) · [Denetim](AUDIT.md)
+[Product requirements](PRD.md) · [Roadmap](ROADMAP.md) · [Prototype audit](AUDIT.md)
 
-**İnceleme taslağı.** P0 önerilen ilk MVP kapsamıdır. Başlangıç sütunu önceki denetime aittir. Çekirdek testi geçen özellik için de masaüstü kabulü gerekir. Yeni test çalıştırılmadı.
+The baseline column describes the exported prototype at the original audit. A passing core test still requires desktop acceptance. This matrix defines acceptance criteria. See [project memory](MEMORY.md) for subsequent verification. D1–D4 and the English desktop layout have owner approval.
 
-## P0 · İlk MVP önerisi
+## P0 · First MVP
 
-| Kimlik | Özellik | Başlangıç | Kabul testi |
+| ID | Feature | Audit baseline | Acceptance test |
 |---|---|---|---|
-| F01 | Tekrarlanabilir Mac build | Eksik simge ve yardımcı yolu | Temiz dizinde geçici simge olmadan derle, aç ve 27 mevcut testi gerçek girdilerle tekrar çalıştır. |
-| F02 | Doğrulanmış model edinimi | Gerçek indirme geçti | Boyut, kaynak, lisans bilgisi ve özeti göster. İndirdikten sonra aynı modeli ağsız yeniden aç. |
-| F03 | Yerel GGUF ve kaldırma | Çekirdek kısmi | Referanssız dosyada onay iste. İptalde kayıt oluşmasın. Yönetilen kopyayı silince orijinal kalsın. |
-| F04 | İndirme iptali ve kurtarma | UI iptali engelliyor | Canlı aktarımda iptal komutu ulaşsın. Kesinti, disk doluluğu ve yanlış özette sağlam kopya korunsun, yarım kayıt etkinleşmesin. |
-| F05 | Yükleme, kapasite ve boşaltma | CPU var, hata durumu tutarsız | Tahmini belleği göster. Bozuk modelde yükleniyor durumu bitsin. Doğru modeli tekrar yükle ve yeniden başlatmadan boşalt. |
-| F06 | Metal ve CPU | Yalnız CPU | Aynı modelde gerçek GPU katman kullanımını gözle. Metal kullanılamadığında CPU’ya geçiş görünür olsun. |
-| F07 | Yükleme ayarları | Context kısmi, diğerleri sabit | PRD §5’teki yükleme alanlarını değiştir. Uygulamadan etkin değer değişmesin. Yeniden yüklemede motor değerleriyle eşleşsin. |
-| F08 | Örnekleme ve çıktı | Greedy ve 64 token sabit | Temperature, Top-K, Top-P, seed, tekrar cezası, çıktı sınırı ve durdurma dizilerinin motora aktarıldığını ayrı ayrı doğrula. Doğal bitiş ile limit ayrışsın. |
-| F09 | Ayar doğrulama ve saklama | Eksik | Hatalı aralıkta alanı işaretle. Varsayılana dön. Yeniden açılışta model ayarı korunsun, sohbet ve sırlar saklanmasın. |
-| F10 | Yerel Playground | Çekirdek gerçek, WebView doğrulanmadı | API kapalı ve internet yokken sistem istemiyle iki turlu sohbet et. Sıralı metin akışını, geçmiş temizlemeyi ve bağlam reddini doğrula. |
-| F11 | Durdurma ve yeniden deneme | İptal sonrası yükleme gerekebilir | Retten sonra taslak geri gelsin. Aynı turu çoğaltmadan tekrar üret. 10 döngüde sıfır geç token ve OS gözleminde sıfır sahipsiz yardımcı süreç. |
-| F12 | Ölçüm ve karşılaştırma | Bazı zamanlar var | İki çalıştırmada etkin ayarlar, model, işlemci, ilk içerik, token/s, token sayıları, bellek ve bitiş nedeni karşılaştırılsın. Eksik ölçüm sıfır yazılmasın. |
-| F13 | Yerel API ve model listesi | Ürün API’si yok | Varsayılan durumda dinleyici yok. Açınca bağımsız istemciyle yetkili GET başarılı. Port doluyken kapalı kalır. |
-| F14 | Metin sohbeti ve akış | Sentetik deneme | Aynı modele POST ile gerçek JSON ve SSE al. Doğru bitiş nedenini, tek [DONE] ve kopmada üretimin serbest kalmasını doğrula. |
-| F15 | Ortak kapasite ve veri ayrımı | Yerel bilet var | PRD §7 hata tablosunu sına. Yerel/uzak yarışında tek üretim olsun. Uzak istem ve cevap yerel konuşmaya karışmasın. |
-| F16 | İkinci cihazdan API | Yok | OIN kurulu olmayan web sunucusu doğrulanmış hedefe bağlansın. Yanlış hedefte sıfır anahtar ve istem aktarımı. Anahtar tarayıcıya ulaşmasın. |
-| F17 | Paylaşımı geri alma | Yok | Kapatma uzak akışı kesip portu bıraksın. Anahtar iptal edilince veya model değişince eski izin geçmesin. Yerel sohbet sürsün. |
-| F18 | Erişim görünürlüğü | Kısmi UI | Adres, seçili model, erişim alanı ve istek kaynağı görünür olsun. Pencere ve çıkış davranışı D5 ile eşleşsin. |
-| F19 | Gizlilik ve dayanıklılık | Ölçülmedi | Sentetik anahtar/istem/yanıt için günlük ve kalıcı önbellek taraması temiz olsun. Beklenmeyen dış trafik olmasın. Yardımcı çökmesi ve uyku sonrası uygulama toparlansın. |
-| F20 | Özel pilot kurulumu | Paket yok | İkinci Mac’te SDK olmadan kur. Paket içeriği, lisanslar ve test ortamı kayıtlı olsun. Klavyeyle ana akışı ve PRD §9 demosunu tamamla. |
+| F01 | Reproducible Mac build | Missing icon and inconsistent helper paths | Build in a clean directory without a temporary icon, open the app and rerun the original 27 tests with real inputs. |
+| F02 | Verified model acquisition | Real download passed | Show size, source, license information and digest. Reopen the downloaded model offline. |
+| F03 | Local GGUF import and removal | Partial core implementation | Ask for consent when a reference digest is unavailable. Cancellation leaves no entry. Removing the managed copy preserves the original. |
+| F04 | Download cancellation and recovery | UI blocks cancellation | Deliver cancellation during a live transfer. Interruption, full disk and a bad digest preserve a valid copy. Partial files never become active. |
+| F05 | Load, capacity and unload | CPU works, inconsistent error state | Show estimated memory. A damaged model leaves the loading state. Load a valid model and unload it without restarting. |
+| F06 | Metal and CPU | CPU only | Observe actual GPU layer use on the same model. Make the CPU recovery option visible when Metal is unavailable. |
+| F07 | Load settings | Partial context control, other values fixed | Change the load fields in PRD §5. Effective values hold until applied and match the engine after reload. |
+| F08 | Sampling and output | Greedy, fixed 64-token output | Verify each of temperature, Top-K, Top-P, seed, repeat penalty, output limit and stop strings reaches the engine. Distinguish natural completion from length limit. |
+| F09 | Validate and save settings | Missing | Flag the invalid field, reset to defaults and restore model settings on relaunch. Keep chat and secrets out of persistent settings. |
+| F10 | Local playground | Real core, WebView unverified | With the API and internet off, use a system prompt for a two-turn chat. Check ordered streaming, history clearing and context rejection. |
+| F11 | Stop and retry | Cancellation can require reloading | Restore rejected drafts. Regenerate without duplicating a turn. Across ten cycles observe zero late tokens and zero orphaned helper processes at OS level. |
+| F12 | Measurements and comparison | Some timing data | Compare effective settings, model, actual processor, first content, tokens/s, token counts, memory and finish reason across two runs. Mark unavailable measurements explicitly. |
+| F13 | Local API and model listing | No product API | Default to no listener. After enabling, complete an authorized GET from an independent client. Stay closed if the port is occupied. |
+| F14 | Text chat and streaming | Synthetic experiment | POST to the same model and receive real JSON and SSE. Check finish reason, exactly one normal [DONE] and capacity recovery after disconnect. |
+| F15 | Shared capacity and data isolation | Local ticket exists | Exercise the PRD §7 error table. A simultaneous local and remote request shares one generation slot. Remote prompts and answers stay out of local chat. |
+| F16 | API from a second device | Missing | An ordinary web server without OIN connects to a verified target. A wrong target receives neither credential nor prompt. The browser never receives the credential. |
+| F17 | Revoke sharing | Missing | Stop an active remote stream and release the port. Revocation and a model change invalidate old permissions. Local chat continues. |
+| F18 | Visibility of access | Partial UI | Show address, selected model, access scope and request origin. Match window and exit behavior to D5. |
+| F19 | Privacy and resilience | Unmeasured | Search logs and persistent caches for synthetic credentials, prompts and responses. Expect zero matches and no unexpected outbound traffic. Recover from helper crash and sleep. |
+| F20 | Private pilot installation | No package | Install on a second Mac without an SDK. Record package contents, licenses and test environment. Complete the main flow by keyboard and the PRD §9 demo. |
 
-## P1 · Onaya göre sonraki adaylar
+## P1 · Later candidates subject to approval
 
-| Kimlik | Özellik | İlk kabul örneği |
+| ID | Feature | First acceptance example |
 |---|---|---|
-| F21 | Anthropic Messages | Bağımsız istemciden /v1/messages ile gerçek metin, akış ve belgelenmiş hata al. |
-| F22 | Hugging Face arama ve model aileleri | Quantization seçimi, şablon uyumluluğu ve lisans bilgisiyle ikinci model ailesini doğrula. |
-| F23 | İsimli preset ve gelişmiş yükleme | İki profili kaydet ve geri yükle. Desteklenmeyen KV cache veya batch seçeneklerini gerekçesiyle göster. |
-| F24 | İleri sampling ve yapılandırılmış çıktı | Desteklenen ek alanları belgeleyip etkin değerlerle ve geçerli çıktı örnekleriyle doğrula. |
-| F25 | İstek kuyruğu ve kapasite politikası | İki istemcide bekleme sırası, iptal, zaman aşımı ve yerel kullanıcı önceliğini birlikte sına. |
+| F21 | Anthropic Messages | Obtain real text, streaming and documented errors from /v1/messages with an independent client. |
+| F22 | Hugging Face search and additional model families | Verify a second family with quantization choice, template compatibility and license information. |
+| F23 | Named presets and advanced loading | Save and restore two profiles. Explain unsupported KV cache and batch options. |
+| F24 | Advanced sampling and structured output | Document additional supported fields and verify effective values and valid outputs. |
+| F25 | Request queue and capacity policy | Test ordering, cancellation, timeout and local priority with two clients. |
 
-Her kabul kaydında özellik kimliği, cihaz, uygulama sürümü, model özeti, adımlar, beklenen ve gözlenen sonuç ile kanıt bağlantısı bulunmalı. Sonuç seçenekleri geçti, kaldı veya koşulmadı.
+An acceptance record includes feature ID, device, app version, model digest, steps, expected and observed results, and an evidence link. Record the status as passed, failed or untested.

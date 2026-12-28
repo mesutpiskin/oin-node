@@ -1,4 +1,5 @@
-//! Native session authority. No HTTP listener or credentials are exposed here.
+//! Native session authority and opt-in HTTP sharing.
+pub mod api;
 pub mod acquisition;
 #[cfg(unix)]
 pub mod backend;

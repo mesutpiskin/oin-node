@@ -122,3 +122,38 @@ impl StagedModel {
         Ok(destination)
     }
 }
+
+/// Hash the very descriptor that will be passed to the helper. Replacing the
+/// path during this check cannot substitute a different file on load.
+pub fn open_verified(
+    path: &Path,
+    expected: &str,
+    cancelled: impl Fn() -> bool,
+) -> Result<File, ImportError> {
+    use std::io::Seek;
+    use std::os::unix::fs::OpenOptionsExt;
+    let mut file = OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(path)?;
+    if !file.metadata()?.is_file() {
+        return Err(ImportError::InvalidFormat);
+    }
+    let mut hash = Sha256::new();
+    let mut buffer = [0u8; 65536];
+    loop {
+        if cancelled() {
+            return Err(ImportError::Cancelled);
+        }
+        let n = file.read(&mut buffer)?;
+        if n == 0 {
+            break;
+        }
+        hash.update(&buffer[..n]);
+    }
+    if format!("{:x}", hash.finalize()) != expected {
+        return Err(ImportError::HashMismatch);
+    }
+    file.rewind()?;
+    Ok(file)
+}

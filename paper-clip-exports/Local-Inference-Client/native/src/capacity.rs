@@ -26,3 +26,23 @@ pub fn available_bytes() -> Option<u64> {
 pub fn available_bytes() -> Option<u64> {
     None
 }
+
+#[cfg(target_os = "macos")]
+pub fn physical_bytes() -> Option<u64> {
+    let mut size = std::mem::size_of::<u64>();
+    let mut bytes = 0u64;
+    let rc = unsafe {
+        libc::sysctlbyname(
+            c"hw.memsize".as_ptr(),
+            (&mut bytes as *mut u64).cast(),
+            &mut size,
+            std::ptr::null_mut(),
+            0,
+        )
+    };
+    (rc == 0).then_some(bytes)
+}
+#[cfg(not(target_os = "macos"))]
+pub fn physical_bytes() -> Option<u64> {
+    None
+}

@@ -7,10 +7,10 @@ fn real_cpu_stream_and_reap() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
     let helper = std::env::var_os("LIC_TEST_HELPER")
         .map(std::path::PathBuf::from)
-        .unwrap_or_else(|| root.join(".tools/inference-helper"));
+        .unwrap_or_else(|| root.join("dist/engine/inference-helper"));
     let mut engine = Engine::load(
         &helper,
-        File::open(root.join("models/qwen.gguf")).unwrap(),
+        File::open(std::env::var_os("LIC_TEST_MODEL").map(std::path::PathBuf::from).unwrap_or_else(|| root.join("models/qwen.gguf")).canonicalize().unwrap()).unwrap(),
         17,
         2048,
     )
@@ -50,8 +50,8 @@ fn ten_real_load_generate_cancel_unload_cycles() {
     for cycle in 0..10 {
         let start = std::time::Instant::now();
         let mut engine = Engine::load(
-            &root.join(".tools/inference-helper"),
-            File::open(root.join("models/qwen.gguf")).unwrap(),
+            &std::env::var_os("LIC_TEST_HELPER").map(std::path::PathBuf::from).unwrap_or_else(||root.join("dist/engine/inference-helper")),
+            File::open(std::env::var_os("LIC_TEST_MODEL").map(std::path::PathBuf::from).unwrap_or_else(|| root.join("models/qwen.gguf")).canonicalize().unwrap()).unwrap(),
             cycle + 1,
             2048,
         )

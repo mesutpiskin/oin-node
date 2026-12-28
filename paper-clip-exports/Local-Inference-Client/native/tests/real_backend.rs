@@ -12,7 +12,7 @@ fn local_chat_then_cancel_has_no_late_events_and_api_stays_closed() {
     std::fs::create_dir_all(&dir).unwrap();
     let id = local_inference_core::acquisition::SHA256;
     std::fs::hard_link(
-        root.join("models/qwen.gguf"),
+        std::env::var_os("LIC_TEST_MODEL").map(std::path::PathBuf::from).unwrap_or_else(|| root.join("models/qwen.gguf")).canonicalize().unwrap(),
         dir.join(format!("{id}.gguf")),
     )
     .unwrap();
@@ -21,7 +21,7 @@ fn local_chat_then_cancel_has_no_late_events_and_api_stays_closed() {
     let (tx, rx) = mpsc::channel();
     let backend = Backend::new(
         dir.clone(),
-        root.join(".tools/inference-helper"),
+        std::env::var_os("LIC_TEST_HELPER").map(std::path::PathBuf::from).unwrap_or_else(||root.join("dist/engine/inference-helper")),
         Arc::new(move |name, value| {
             if name == "chat:token" {
                 captured

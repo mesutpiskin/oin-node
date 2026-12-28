@@ -1,28 +1,11 @@
-# OIN Node · Yeni oturum başlangıcı
+# OIN Node handoff
 
-**28 Aralık 2026 · M0 · PRD incelemesi**  
-[Hedef GitHub deposu](https://github.com/mesutpiskin/oin-node) · İlk kaynak Git geçmişi olmayan bir dışa aktarımdan alındı.
+Read [VISION.md](VISION.md) first. The owner approved the English three-column desktop layout and D1–D4. The app and repository use English. Discuss implementation and experiments with the owner in Turkish.
 
-## Mesut’un belirlediği yön
+The Apple Silicon pilot uses the verified Qwen download, local GGUF import, CPU or Metal, a single generation slot, local chat and optional OpenAI-style JSON/SSE sharing. Loopback uses HTTP. Private IPv4 sharing uses per-session HTTPS. The original secure crate is an isolated synthetic experiment. The application uses native/src/api.rs.
 
-Önce Apple Silicon Mac’te çalışan bağımsız bir uygulama. Kullanıcı Hugging Face modelini yükler, ayrıntılı inference ayarlarını değiştirir, sonuçları yerelde karşılaştırır ve yetkili bir web sunucusuna API üzerinden hizmet verir. Tüketicinin OIN kurması gerekmez. Yerel sohbet paylaşım kapalıyken de sürer.
+Local checks on Apple Silicon produced real Qwen output on CPU and Metal. The Metal loopback checks covered bearer rejection, model selection, response usage, streaming, an independent Python web server, contention, disconnect, shutdown, local reuse and credential rotation. A simulated DOM check covered cancellation during download and draft recovery after rejection.
 
-İleride merkezi reverse proxy ve middleware bağımsız node’lara yönlendirme yapacak. Ücretli ve gönüllü kapasiteyle araştırmacılara, akademisyenlere ve topluluklara hizmet verme hedefi var. İlk MVP’de model paralelliği, merkezi servis ve ödeme yok.
+Check the [workflow](https://github.com/mesutpiskin/oin-node/actions/workflows/macos.yml) against the exact commit before installing. Record each run separately. A same-host web consumer does not verify the two-device pilot. Outstanding acceptance includes a clean second Mac, private-network certificate pairing and an owner walkthrough. No public listener, Developer ID signing or notarization is part of this pilot.
 
-## Kaldığımız yer
-
-- [VISION.md](VISION.md) ürün yönünü, [PRD.md](PRD.md) tartışılacak gereksinimleri, [FEATURES.md](FEATURES.md) 20 P0 ve 5 P1 önerisini, [ROADMAP.md](ROADMAP.md) M0–M7 sırasını içeriyor. Özellikler ve arayüz henüz onaylanmadı.
-- [AUDIT.md](AUDIT.md) önceki denetimi anlatır. 27 test geçmişti. Gerçek CPU akışı var. Teslimde Tauri simgesi eksik, Metal etkin değil, API sentetik, UI iptal ve hata durumları sorunlu. Kanıtlar audit-evidence/ altında. Bu sonuçlar yeni oturumda tekrar ölçülmüş sayılmaz.
-- Kaynak kesiti paper-clip-exports/Local-Inference-Client/ altında. Paperclip devir notu tek başına doğrulama sayılmaz. Uygulama kodu değiştirilmedi.
-
-## İlk görüşme
-
-PRD §10’daki D1–D4 ile devam et. Özel ağ mı farklı ağlar mı? OpenAI biçimi yeterli mi, Anthropic Messages da gerekli mi? KV cache, batch, Flash Attention ve preset’ler ilk sürüme girsin mi? Sabit model ve yerel içe aktarma mı, Hugging Face araması da mı?
-
-Son görüşmede kapsamı genişletme önerileri sunuldu. Mesut henüz seçim yapmadı. D5–D7 pencere kapatma, eşzamanlılık ve pilot cihazlarla ilgili. Kapsamdan sonra ekranları birlikte gözden geçir. Mesut sürece katılıp inference öğrenmek istiyor. Teknik seçimleri açıklayıp ölçülebilir deneyler öner.
-
-**Güncel görev** — Çalışan Mac MVP’sini tasarla, geliştir, bağımsız test et ve GitHub’a gönder. GitHub Actions ile indirilebilir macOS artifact üret ve proje hafızasını güncelle. Görsel tasarımı uygulamadan önce Mesut’un onayına sun.
-
-## Bellek düzeni
-
-Bu dosya herhangi bir geliştirme aracında elle açılabilir. 2. Beyin’deki OIN Node notu ve ekleri tarihli bir kopyadır. Otomatik eşitleme yok. Sonraki oturumda değişen kararları tarihleriyle güncelle ve yeni kullanıcı kararlarına öncelik ver.
+[PRD](PRD.md) · [Features](FEATURES.md) · [Roadmap](ROADMAP.md) · [Original audit](AUDIT.md)

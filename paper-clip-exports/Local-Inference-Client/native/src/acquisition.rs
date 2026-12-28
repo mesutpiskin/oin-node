@@ -1,7 +1,7 @@
 use crate::registry::{self, StagedModel};
 use std::{
     fs::{self, OpenOptions},
-    io::{Read, Write},
+    io::Write,
     path::{Path, PathBuf},
     sync::atomic::{AtomicBool, Ordering},
     time::Duration,
@@ -54,7 +54,16 @@ pub fn download(
             Err(_) => return Err("UNAVAILABLE"),
         }
     };
-    let client = reqwest::blocking::Client::builder()
+    if cancel.load(Ordering::SeqCst) {
+        return Err("CANCELLED");
+    }
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|_| "UNAVAILABLE")?;
+    runtime.block_on(async {
+    let transfer=async {
+    let client = reqwest::Client::builder()
         .no_proxy()
         .https_only(true)
         .retry(reqwest::retry::never())
@@ -72,24 +81,22 @@ pub fn download(
     if cancel.load(Ordering::SeqCst) {
         return Err("CANCELLED");
     }
-    let mut response = client.get(URL).send().map_err(|_| "UNAVAILABLE")?;
+    let mut response = client.get(URL).send().await.map_err(|_| "UNAVAILABLE")?;
     if response.status() != reqwest::StatusCode::OK
         || !permitted(response.url())
         || response.content_length().is_some_and(|n| n != SIZE)
     {
         return Err("UNAVAILABLE");
     }
-    let mut buffer = [0u8; 65536];
+
     let mut total = 0u64;
     let mut last_percent = 101;
     loop {
         if cancel.load(Ordering::SeqCst) {
             return Err("CANCELLED");
         }
-        let n = response.read(&mut buffer).map_err(|_| "UNAVAILABLE")?;
-        if n == 0 {
-            break;
-        }
+        let Some(buffer)=response.chunk().await.map_err(|_|"UNAVAILABLE")? else{break};
+        let n=buffer.len();
         total += n as u64;
         if total > SIZE {
             return Err("HASH_MISMATCH");
@@ -110,6 +117,13 @@ pub fn download(
     if total != SIZE {
         return Err("HASH_MISMATCH");
     }
+    Ok(())
+    };
+    tokio::select!{
+        result=transfer=>result,
+        _=async{while !cancel.load(Ordering::SeqCst){tokio::time::sleep(Duration::from_millis(100)).await;}}=>Err("CANCELLED")
+    }
+    })?;
     file.sync_all().map_err(|_| "DISK_FULL")?;
     drop(file);
     registry::stage(&temporary.0, directory, Some(SHA256), false, || {
