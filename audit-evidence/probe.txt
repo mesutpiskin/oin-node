@@ -1,0 +1,17 @@
+same revision refresh {
+  connected: true,
+  generation: 1,
+  revision: 4,
+  model: { status: 'ready' },
+  models: [],
+  catalog: [],
+  hardware: {},
+  api: { enabled: false },
+  download: null,
+  metrics: {},
+  busy: true,
+  requestId: 'rejected',
+  suppressOutput: false,
+  messages: []
+}
+load failure { status: 'loading' }

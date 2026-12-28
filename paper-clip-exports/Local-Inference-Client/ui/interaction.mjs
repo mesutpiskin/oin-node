@@ -1,0 +1,3 @@
+// Preserve unsent controls and selection across authoritative state renders.
+export function captureControls(root){return [...root.querySelectorAll('input,textarea,select')].filter(n=>n.id).map(n=>({id:n.id,value:n.value,start:n.selectionStart,end:n.selectionEnd,direction:n.selectionDirection,focused:n===root.ownerDocument.activeElement}));}
+export function restoreControls(root,controls){for(const c of controls){const n=root.ownerDocument.getElementById(c.id);if(!n||!root.contains(n))continue;n.value=c.value;if(c.focused){n.focus({preventScroll:true});if(typeof c.start==='number')n.setSelectionRange(c.start,c.end,c.direction);}}}

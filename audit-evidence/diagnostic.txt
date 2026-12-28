@@ -1,0 +1,2 @@
+   Compiling local-inference-client v0.1.0 (<TEMP>/src/src-tauri)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 5.94s
