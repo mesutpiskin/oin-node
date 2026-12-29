@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { JSDOM } from "jsdom";
 const ui = new URL(
-  "../../paper-clip-exports/Local-Inference-Client/ui/",
+  "../../ui/",
   import.meta.url,
 );
 const dom = new JSDOM(readFileSync(new URL("index.html", ui), "utf8"));

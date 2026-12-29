@@ -1,7 +1,0 @@
-invoke client_snapshot
-invoke model_download
-cancel disabled true
-invoke client_snapshot
-invoke chat_start
-invoke client_snapshot
-native busy false UI Üretim sürüyor · API kapalı send disabled true

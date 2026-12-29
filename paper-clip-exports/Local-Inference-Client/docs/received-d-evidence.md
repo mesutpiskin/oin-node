@@ -1,9 +1,0 @@
-# Historical evidence received from experiment D
-
-28 December 2026, macOS arm64 27.3.1. The team verified SHA-256 5ca919781f43941f0f3c625abd01f858a0e7e381c0f369a60f564391083d5aa2 for the arm64_sequoia libiconv 1.19.1 bottle from the official Homebrew formula API. The real static libiconv.a went into .tools/darwin-libs in the workspace. In the rust-lld/Zig environment this resolved the previous -liconv linker failure. System settings were untouched. Real processes ran despite an xcrun SDK warning.
-
-cargo fmt --check and cargo clippy --locked --offline --all-targets -- -D warnings exited 0. cargo test --locked --offline passed five integration tests. ten_cycles_and_negative_cases ran ten enable/disable GET/POST cycles and checked missing, wrong and stale bearer credentials, Origin and occupied port. ten_cycles_zero_http_to_wrong_receiver ran ten cycles and observed zero decrypted HTTP bytes with a wrong certificate, a receiver replaced after GET and at a 307 redirect target. close/Drop, a separate client pipe, damaged and oversized pipe input passed. The recorded evidence files were secure/brew-test-results.txt, brew-clippy-results.txt and brew-fmt-results.txt. The team updated the README.
-
-The evidence established the narrow D acceptance scenarios. Explicit SPKI digest checking, live revocation/renewal races, the product HTTP layer and privacy/network audits remained open in the README. Windows, Linux and a full Apple SDK desktop build had no verification. The tests used a synthetic model. The product API stayed off. No release was published. The prior build blocker for D was resolved.
-
-The TES-20 workspace for that session contained the original sources. The team delivered a relative secure/ source and evidence archive. Other task workspaces retained their original files.
