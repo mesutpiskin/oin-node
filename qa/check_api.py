@@ -189,8 +189,8 @@ def contract(endpoint, token):
     return node, model
 
 
-def long_stream(node, model):
-    return node.request(CHAT, payload(model, max_tokens=128, stream=True,
+def long_stream(node, model, max_tokens=128):
+    return node.request(CHAT, payload(model, max_tokens=max_tokens, stream=True,
                                       messages=[{"role": "user", "content": LONG_PROMPT}]))
 
 
@@ -231,11 +231,17 @@ def assert_port_closed(endpoint):
 
 
 def overlap(driver, endpoint, node, model):
-    with long_stream(node, model) as response:
+    # Test mutual exclusion while the owner is streaming. A 128-token throughput
+    # test can exceed the service deadline on a virtual CPU before normal EOF.
+    with long_stream(node, model, max_tokens=16) as response:
         events = sse(response)
         first_content(events)
         require(command(driver, "begin").get("error") == "BUSY", "local bypassed busy slot")
-        require(list(events)[-1] == "[DONE]", "local attempt interrupted remote stream")
+        tail = list(events)
+        require(tail and tail[-1] == "[DONE]" and tail.count("[DONE]") == 1,
+                "remote stream did not complete normally after the local attempt")
+        require(any(json.loads(event)["choices"][0]["delta"].get("content")
+                    for event in tail[:-1]), "remote stream did not resume producing content")
     require(command(driver, "isolated")["ok"], "remote output reached the local event channel")
     require(command(driver, "begin").get("started"), "local generation did not start")
     json_request(node, CHAT, payload(model), status=429)

@@ -3,7 +3,7 @@ use local_inference_core::{
     acquisition::SHA256,
     api::Sharing,
     backend::{Backend, Message},
-    engine::LoadSettings,
+    engine::{LoadSettings, Sampling},
 };
 use serde_json::json;
 use std::{
@@ -44,7 +44,7 @@ fn main() {
                        "sharing":b.snapshot()["api"]["enabled"]})
             }
             "begin" => {
-                match b.chat(
+                match b.chat_configured(
                     g,
                     "overlap".into(),
                     SHA256,
@@ -55,6 +55,11 @@ fn main() {
                                 .into(),
                     }],
                     2048,
+                    Sampling {
+                        max_tokens: 16,
+                        ..Default::default()
+                    },
+                    None,
                 ) {
                     Err(e) => json!({"error":e.code}),
                     Ok(()) => {
