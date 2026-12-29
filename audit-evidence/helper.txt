@@ -1,2 +1,0 @@
-clang++: error: no such file or directory: '<TEMP>/src/.tools/llama/llama-b13368/libllama.1.2.0.dylib'
-clang++: error: no such file or directory: '<TEMP>/src/.tools/llama/llama-b13368/libggml-base.1.3.0.dylib'
