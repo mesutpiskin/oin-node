@@ -67,6 +67,19 @@ impl Sharing {
         ip: Ipv4Addr,
         port: u16,
     ) -> Result<Value, Failure> {
+        self.listen(backend, generation, ip, port, ip.is_private())
+    }
+    pub fn local_tls(&self, backend: Backend, generation: u64) -> Result<Value, Failure> {
+        self.listen(backend, generation, Ipv4Addr::LOCALHOST, 0, true)
+    }
+    fn listen(
+        &self,
+        backend: Backend,
+        generation: u64,
+        ip: Ipv4Addr,
+        port: u16,
+        tls_required: bool,
+    ) -> Result<Value, Failure> {
         let mut slot = self.0.lock().unwrap();
         if slot.is_some() {
             return Err(fail("BUSY"));
@@ -75,7 +88,7 @@ impl Sharing {
             return Err(fail("PRIVATE_ADDRESS_REQUIRED"));
         }
         let mut pem = None;
-        let tls = if ip.is_private() {
+        let tls = if tls_required {
             let cert = rcgen::generate_simple_self_signed(vec![ip.to_string()])
                 .map_err(|_| fail("TLS"))?;
             pem = Some(cert.cert.pem());
@@ -118,29 +131,46 @@ impl Sharing {
         let (stop, mut rx) = oneshot::channel();
         backend.set_sharing(generation, true)?;
         let worker = std::thread::spawn(move || {
-            runtime.block_on(async move{
- let listener=tokio::net::TcpListener::from_std(socket).unwrap();
- let mut tasks=JoinSet::new();
- loop{tokio::select!{
- biased;
- _=&mut rx=>break,
- Some(_)=tasks.join_next()=>{},
- accepted=listener.accept()=>{
- let Ok((stream,peer))=accepted else{break};
- if tasks.len()>=32 || (tls.is_some() && !matches!(peer.ip(),std::net::IpAddr::V4(v) if v.is_private())){continue}
- let tls=tls.clone();let svc=TowerToHyperService::new(router.clone());
- tasks.spawn(async move{
- let _=timeout(Duration::from_secs(180),async move{
- let mut http=hyper::server::conn::http1::Builder::new();http.keep_alive(false).max_buf_size(32768);
- if let Some(tls)=tls{
- if let Ok(Ok(s))=timeout(Duration::from_secs(5),tls.accept(stream)).await{let _=http.serve_connection(TokioIo::new(s),svc).await;}
- }else{let _=http.serve_connection(TokioIo::new(stream),svc).await;}
- }).await;
- });
- }
- }}
- tasks.shutdown().await;
- })
+            runtime.block_on(async move {
+                let listener = tokio::net::TcpListener::from_std(socket).unwrap();
+                let mut tasks = JoinSet::new();
+                loop {
+                    let accepted = tokio::select! {
+                        biased;
+                        _ = &mut rx => break,
+                        Some(_) = tasks.join_next() => continue,
+                        result = listener.accept() => result,
+                    };
+                    let Ok((stream, peer)) = accepted else {
+                        tokio::time::sleep(Duration::from_millis(50)).await;
+                        continue;
+                    };
+                    let private_peer =
+                        matches!(peer.ip(), std::net::IpAddr::V4(v) if v.is_private());
+                    if tasks.len() >= 32 || (ip.is_private() && !private_peer) {
+                        continue;
+                    }
+                    let tls = tls.clone();
+                    let svc = TowerToHyperService::new(router.clone());
+                    tasks.spawn(async move {
+                        let connection = async move {
+                            let mut http = hyper::server::conn::http1::Builder::new();
+                            http.keep_alive(false).max_buf_size(32768);
+                            if let Some(tls) = tls {
+                                if let Ok(Ok(s)) =
+                                    timeout(Duration::from_secs(5), tls.accept(stream)).await
+                                {
+                                    let _ = http.serve_connection(TokioIo::new(s), svc).await;
+                                }
+                            } else {
+                                let _ = http.serve_connection(TokioIo::new(stream), svc).await;
+                            }
+                        };
+                        let _ = timeout(Duration::from_secs(180), connection).await;
+                    });
+                }
+                tasks.shutdown().await;
+            })
         });
         *slot = Some(Session {
             stop,

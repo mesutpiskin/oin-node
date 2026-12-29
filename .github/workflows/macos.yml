@@ -43,7 +43,7 @@ jobs:
             "$GITHUB_SHA" "$(sw_vers -productVersion)" "$(rustc --version)" "$(node --version)" > "$report"
 
           printf '\nFrontend tests\n' >> "$report"
-          node --test ui/*.test.mjs | tee "$RUNNER_TEMP/oin-ui-tests"
+          node --test --test-reporter=tap ui/*.test.mjs | tee "$RUNNER_TEMP/oin-ui-tests"
           awk '/^# (tests|pass|fail|skipped) /' "$RUNNER_TEMP/oin-ui-tests" >> "$report"
 
           for crate in native secure; do
@@ -87,6 +87,9 @@ jobs:
             | tee "$RUNNER_TEMP/oin-api-checks"
           printf '\nReal model CPU and loopback HTTP checks, with helper from verified archive\n' >> dist/macos-arm64/test-results.txt
           awk '/^PASS /' "$RUNNER_TEMP/oin-api-checks" >> dist/macos-arm64/test-results.txt
+
+          python3 -B "$GITHUB_WORKSPACE/qa/check_tls.py" "$PWD/native/target/debug/examples/pilot" \
+            | tee -a dist/macos-arm64/test-results.txt
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: env.PACKAGE_BUILD == 'true'

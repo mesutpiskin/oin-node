@@ -301,9 +301,6 @@ impl Backend {
                 return Err(failure("OUT_OF_MEMORY"));
             }
             let p = s.models.get(id).cloned().ok_or(failure("UNAVAILABLE"))?;
-            if !(128..=MAX_CONTEXT).contains(&context) {
-                return Err(failure("OUT_OF_MEMORY"));
-            }
             s.session
                 .set_ready(expected, false)
                 .map_err(|_| failure("BUSY"))?;

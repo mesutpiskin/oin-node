@@ -9,3 +9,17 @@ Local checks on Apple Silicon produced real Qwen output on CPU and Metal. The Me
 Check the [workflow](https://github.com/mesutpiskin/oin-node/actions/workflows/macos.yml) against the exact commit before installing. Record each run separately. A same-host web consumer does not verify the two-device pilot. Outstanding acceptance includes a clean second Mac, private-network certificate pairing and an owner walkthrough. No public listener, Developer ID signing or notarization is part of this pilot.
 
 [PRD](PRD.md) · [Features](FEATURES.md) · [Roadmap](ROADMAP.md) · [Original audit](AUDIT.md)
+
+## Pilot evidence · 2026-12-29
+
+[First successful macOS workflow](https://github.com/mesutpiskin/oin-node/actions/runs/52390286732) built fe3f2b1. Later commits have their own artifacts. For the current revision, use the workflow whose head SHA matches the checkout. The packaged WebView on an M1 Mac with 8 GB and macOS 27.3.1 cancelled an active download, restarted it, loaded 29 Metal layers and answered a local question with sharing off. The native acquisition test independently checked the pinned digest. The same-host HTTPS test accepted the current certificate and rejected the previous session's certificate.
+
+The real_engine comparison used Qwen2.5 1.5B Instruct Q4_K_M, context 2048, four CPU threads, greedy sampling and 16 output tokens. Three fresh helper loads exclude application hashing. Five warm calls followed priming. Values are medians with observed ranges.
+
+| Metric | CPU | Metal · 29 layers |
+| --- | --- | --- |
+| Helper load, ms | 1772 (1521–3261) | 307 (290–313) |
+| First token, ms | 148 (142–154) | 69 (65–70) |
+| Tokens/s | 35.12 (33.32–36.30) | 37.99 (37.60–38.45) |
+
+Ten cancel, reuse and teardown cycles checked for a missing child PID after exit. A separate test verified a 5-layer configuration. Keep single-device timings separate from installation and network acceptance. Pending decisions D5–D7 currently use window-close shutdown, one active request without a queue, and a single available test Mac. Peak memory, comprehensive privacy and sleep recovery testing, and full accessibility acceptance remain open.

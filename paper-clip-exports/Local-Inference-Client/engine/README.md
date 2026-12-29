@@ -1,9 +1,38 @@
-# CPU helper protocol
+# OIN inference helper
 
-Implementation target: llama.cpp commit `7b923e60af99239b876f33c192b736623ab573cf` (b13368). `helper.cpp` uses its C ABI from a separate C++ process. No model path, URL, credential or listener is passed to the helper. A trusted parent supplies an already opened read-only model as descriptor 3. Windows handle transfer still requires implementation.
 
-All stdin/stdout frames have a 32-byte little-endian header: version u32 (1), opcode u32, generation u64, request u64, sequence u32, payload length u32. Payloads are at most 65536 bytes. Init (1) carries context u32 (128–2048); ready (2) has no payload. Generate (3) carries UTF-8 rendered prompt, nonzero request and zero sequence. Token (4) carries raw tokenizer bytes and contiguous sequence starting at 1. Parent must join split UTF-8 sequences without replacement. Done (5) carries stop/length; error (6) carries a fixed code. Context overflow is rejected, never truncated. Greedy CPU generation reserves 64 output tokens. It is an initial adapter, not the final configurable sampling API.
+The application uses the llama.cpp C ABI from commit `7b923e60af99239b876f33c192b736623ab573cf` (b13368). The build script verifies the source archive and Apple Silicon release archive. This helper uses the Qwen2 architecture and a ChatML prompt assembled by the native backend. The reference model is Qwen2.5 1.5B Instruct Q4_K_M. Other local GGUF files require compatible metadata and tokenization. Architecture alone does not establish instruction-following quality.
 
-Parent must validate headers, bound queues and impose read/write deadlines. To cancel, invalidate native output under the session lock, kill and wait for helper, then require reload. Close stdin to unload normally. Helper process separation alone does not restrict filesystem/network permissions: platform sandbox policies and their tests remain required before product acceptance.
+## Process boundary
 
-No prompt or result logging is implemented in this helper. Library logs are suppressed. Source does not install an HTTP endpoint. The official prebuilt completion CLI is used only for a separate smoke test, never as the product engine.
+The native backend hashes an open read-only descriptor and passes it as fd 3. The helper uses stdin/stdout for requests and responses, plus one private Unix datagram socket at fd 4 for cancellation. It receives no model path, credentials, URL or listening port. Process separation limits the impact of a helper crash. It does not impose a filesystem or network sandbox.
+
+CPU selection gives llama.cpp an empty GPU device list and disables operation and KV offload. Metal selection supplies only `MTL0`. A Metal load must produce a matching layer allocation report from the pinned runtime. CPU fallback requires an explicit new load. The reported count includes the output layer when offloaded. It describes placement and does not quantify GPU utilization. Other llama.cpp logs are discarded.
+
+## Framing
+
+Each stdin/stdout frame starts with a 32-byte little-endian header. Fields are version u32 (1), opcode u32, generation u64, request u64, sequence u32 and payload length u32. Payloads are bounded to 65,536 bytes. A parent and helper from the same build must be used together.
+
+| Opcode | Payload |
+| --- | --- |
+| 1 Init | Context budget (128–8192), threads (1–64) and GPU layers as u32. Zero selects CPU and u32::MAX selects full Metal offload. |
+| 2 Ready | JSON with the backend, device, context budget, CPU threads, allocated GPU layers and available layers. The context budget is enforced even if the runtime rounds its internal allocation upward. |
+| 3 Generate | Output limit u32, temperature f32, top-p f32, top-k u32, seed u32, repeat penalty f32, marker count u32, length-prefixed markers (u32 byte lengths), then the rendered UTF-8 prompt. |
+| 4 Token | Raw token bytes with sequence starting at one. May be empty while a stop marker could still match. The parent joins split UTF-8 before delivering text. |
+| 5 Done | Prompt token count u32, finish reason u8 (0 length, 1 stop, 2 cancelled), then any pending unmatched stop prefix. The frame sequence is the sampled output count excluding end-of-generation tokens. |
+| 6 Error | Fixed error code, never the raw prompt or library diagnostic. A context overflow leaves the loaded model available. |
+
+Each generation resets the KV cache and sampler. A zero temperature selects greedy sampling. A nonzero temperature enables top-k, top-p, temperature and seeded distribution sampling. The repetition penalty covers up to 64 recently generated tokens. Context validation counts the full formatted prompt plus the requested output budget before decoding.
+
+Cancellation immediately suppresses further native token events. The parent sends the internal request number as a little-endian u64 on fd 4. The helper checks it between prompt batches and generated tokens. A late datagram for another request is ignored. After a five-second cancellation timeout the parent terminates the process and the model must be reloaded.
+
+## Local experiments
+
+From the client directory, run `bash scripts/prepare-helper-macos.sh`. Set `LIC_TEST_MODEL` to the pinned model and optionally set `LIC_TEST_HELPER` to an extracted package helper. Then run
+
+```sh
+cargo test --locked --manifest-path native/Cargo.toml --test real_engine -- --ignored --nocapture --test-threads=1
+cargo test --locked --manifest-path native/Cargo.toml --test real_backend -- --ignored --test-threads=1
+```
+
+The comparison test creates three fresh helpers per backend, primes each with one request, and measures five more requests on the third helper. Load timing starts when opening the already acquired model and excludes the application's separate integrity check. Operating system caches remain enabled. The test reports first-token delay in milliseconds and tokens per second after the first token. The lifecycle test checks for process disappearance using signal zero after each of ten cancellation, reuse and unload cycles. These tests require local model weights and a Metal-capable Mac for the GPU comparison.

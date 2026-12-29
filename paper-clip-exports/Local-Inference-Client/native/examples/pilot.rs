@@ -35,6 +35,7 @@ fn main() {
     let api = Sharing::default();
     for line in std::io::stdin().lock().lines().map_while(Result::ok) {
         let result = match line.as_str() {
+            "tls" => api.local_tls(b.clone(), g).unwrap(),
             "start" => api
                 .start(b.clone(), g, std::net::Ipv4Addr::LOCALHOST, 0)
                 .unwrap(),

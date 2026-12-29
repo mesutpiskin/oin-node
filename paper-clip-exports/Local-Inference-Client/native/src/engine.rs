@@ -110,13 +110,6 @@ pub struct Loaded {
     pub device: String,
 }
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Completion {
-    pub prompt_tokens: u32,
-    pub finish_reason: String,
-}
-
 pub const MAX_PAYLOAD: usize = 65536;
 #[derive(Debug)]
 pub enum EngineError {
@@ -448,6 +441,50 @@ impl Drop for Engine {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn validate_settings_before_sending_to_helper() {
+        use serde_json::json;
+        for invalid in [
+            json!({"threads":0}),
+            json!({"threads":65}),
+            json!({"context":127}),
+            json!({"context":8193}),
+            json!({"backend":"Metal","gpuLayers":0}),
+            json!({"backend":"CPU","gpuLayers":1}),
+            json!({"backend":"other"}),
+        ] {
+            assert!(serde_json::from_value::<LoadSettings>(invalid)
+                .unwrap()
+                .validate()
+                .is_err());
+        }
+        for invalid in [
+            json!({"maxTokens":0}),
+            json!({"maxTokens":2049}),
+            json!({"topK":201}),
+            json!({"topP":0.0}),
+            json!({"temperature":2.1}),
+            json!({"repeatPenalty":0.0}),
+            json!({"seed":u32::MAX}),
+            json!({"stop":[""]}),
+            json!({"stop":["a","b","c","d","e"]}),
+            json!({"stop":["é".repeat(65)]}),
+        ] {
+            assert!(serde_json::from_value::<Sampling>(invalid)
+                .unwrap()
+                .validate()
+                .is_err());
+        }
+        assert!(serde_json::from_value::<Sampling>(json!({"max_tokens":42})).is_err());
+        assert!(Sampling {
+            temperature: f32::NAN,
+            ..Default::default()
+        }
+        .validate()
+        .is_err());
+        assert!(Sampling::default().validate().is_ok());
+        assert!(LoadSettings::default().validate().is_ok());
+    }
     #[test]
     fn oversized_or_truncated_frames_never_allocate_payload() {
         let mut h = [0u8; 32];

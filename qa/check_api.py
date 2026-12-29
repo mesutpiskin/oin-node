@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import selectors
+import signal
 import socket
 import subprocess
 import sys
@@ -163,6 +164,8 @@ def contract(endpoint, token):
     for invalid in ({"model": model}, payload(model, max_tokens=-1),
                     payload(model, stream="true"), payload(model, unsupported=True)):
         json_request(node, CHAT, invalid, 400)
+    over_context = [{"role": "user", "content": " blue" * 3000}]
+    json_request(node, CHAT, payload(model, messages=over_context), 400)
     json_request(node, CHAT, payload("not-a-shared-model"), 404)
     pass_case("model list, invalid request 400, unavailable model 404")
 
@@ -241,9 +244,26 @@ def lifecycle(driver, endpoint, token, node, model):
     require(token != fresh["token"], "reopened sharing reused the credential")
     json_request(Node(fresh["endpoint"], token), "/v1/models", status=401)
     json_request(Node(fresh["endpoint"], fresh["token"]), "/v1/models")
+    pass_case("stop interrupts stream, closes listener, preserves local chat, rotates credential")
+
+    # The driver owns one helper. Verify both parent PID and executable before
+    # terminating that process to exercise an actual unplanned engine exit.
+    helper = subprocess.check_output(["pgrep", "-P", str(driver.pid)], text=True).split()
+    require(len(helper) == 1, "expected one helper process owned by the QA driver")
+    process_info = subprocess.check_output(
+        ["ps", "-ww", "-p", helper[0], "-o", "ppid=", "-o", "comm="], text=True
+    ).strip().split(None, 1)
+    require(process_info[0] == str(driver.pid) and
+            os.path.samefile(process_info[1], os.environ["LIC_TEST_HELPER"]),
+            "could not confirm the QA helper executable and parent")
+    os.kill(int(helper[0]), signal.SIGTERM)
+    fresh_node = Node(fresh["endpoint"], fresh["token"])
+    json_request(fresh_node, CHAT, payload(model), 503)
+    require(json_request(fresh_node, "/v1/models")["data"] == [],
+            "unavailable model was still advertised")
     require(command(driver, "stop").get("ok") is True, "second stop failed")
     assert_port_closed(fresh["endpoint"])
-    pass_case("stop interrupts stream, closes listener, preserves local chat, rotates credential")
+    pass_case("helper exit returns HTTP 503, removes the unavailable model and leaves the driver responsive")
 
 
 def main():

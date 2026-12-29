@@ -1,5 +1,7 @@
 # Local Inference Client UI — TES-21
 
+**Historical prototype specification.** This document records the exported design and its original test status. For the current implementation and build instructions, see the [application README](../README.md).
+
 Dependency-free packaged HTML/CSS/ES modules for Tauri 2. This is the UI implementation, not a native engine or a standalone inference application. No simulated responses or synthetic success states are shipped. Open index.html to inspect the disconnected state; real operation requires the native contract below. No external assets, fonts, fetch, browser HTTP, clipboard, storage or telemetry APIs are used.
 
 ## Integration

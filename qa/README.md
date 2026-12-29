@@ -10,7 +10,7 @@ cargo build --locked --manifest-path "$src/native/Cargo.toml" --example pilot
 python3 qa/check_api.py --driver "$src/native/target/debug/examples/pilot"
 ```
 
-The check connects only over loopback. It exercises missing and incorrect credentials, model listing, invalid requests, JSON, SSE, simultaneous requests and recovery after disconnect. With the driver, it also stops sharing during an active stream, checks that the port closed, runs local inference, and attempts access with the previous credential after a restart. Each successful group prints one line.
+The check connects only over loopback. It exercises missing and incorrect credentials, model listing, invalid fields and excessive context, JSON, SSE, simultaneous requests and recovery after disconnect. With the driver, it also stops sharing during an active stream, checks that the port closed, runs local inference, and attempts access with the previous credential after a restart. The macOS driver check also terminates its own verified helper process and expects an HTTP 503 followed by an empty model list. Each successful group prints one line.
 
 ## Using an open sharing session
 

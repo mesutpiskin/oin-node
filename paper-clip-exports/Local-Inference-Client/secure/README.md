@@ -1,21 +1,23 @@
-# D — Rust güvenli oturum denemesi
+# D · Historical Rust secure-session experiment
 
-Durum (2026-12-28): dar D denemesinin gerçek macOS testleri geçti. Beş entegrasyon testi içinde iki ayrı 10 döngü vardır. Bu sonuç tam ürün güvenlik sözleşmesinin tamamlandığı veya ürün API'sinin açılabileceği anlamına gelmez; aşağıdaki entegrasyon eksikleri korunur. Yayın yapılmadı. Sentetik model listesi ve sabit JSON yanıtı kullanılır; model/GPU/UI testi değildir.
+The narrow macOS experiment passed on 28 December 2026. Five integration tests contained two separate ten-cycle loops. They used a synthetic model list and fixed JSON response. The report below records the original scope and integration gaps. The product API, model/GPU, UI and release verification were separate work. See the [application README](../README.md) for the current product.
 
-## Güncel doğrulama — 2026-12-28
+## Verification on 28 December 2026
 
-macOS arm64 27.3.1 üzerinde mevcut kaynaklar derlendi ve ayrı istemci dahil gerçek süreçler çalıştırıldı. `brew-test-results.txt` beş testin tamamının geçtiğini gösterir. `ten_cycles_and_negative_cases` içinde 10 aç/kapat ve GET/POST döngüsü; `ten_cycles_zero_http_to_wrong_receiver` içinde 10 dinleyici değiştirme/yönlendirme döngüsü geçti. Yanlış sertifika ve GET sonrası değişen alıcıda, ayrıca 307 hedefinde çözülen HTTP baytı sıfırdır. Eksik/yanlış/eski Bearer, Origin, dolu port, close/Drop, ayrı anonim boru ve bozuk/büyük boru girdisi kontrolleri geçti. Fmt ve Clippy `--all-targets -- -D warnings` geçti (`brew-fmt-results.txt`, `brew-clippy-results.txt`). Aşağıdaki 2026-12-27 kayıtları tarihsel denemelerdir; çalışmayan test durumlarını bu güncel sonuç geçersiz kılar.
+The team built the source on macOS arm64 27.3.1 and ran real processes including a separate client. brew-test-results.txt recorded five passes. ten_cycles_and_negative_cases exercised ten enable/disable and GET/POST cycles. ten_cycles_zero_http_to_wrong_receiver exercised ten listener replacement and redirect cycles. A wrong certificate, a changed receiver after GET and a 307 target each received zero decrypted HTTP bytes. Missing/incorrect/stale bearer, Origin, occupied port, close/Drop, separate anonymous pipe and damaged/oversized pipe input checks passed. Fmt and Clippy --all-targets -- -D warnings passed in brew-fmt-results.txt and brew-clippy-results.txt. These completed runs superseded the environment blockers in the earlier records.
 
-Önceki `-liconv` engeli, Homebrew resmi formula API'sinin arm64_sequoia libiconv 1.19.1 bottle paketiyle çözüldü. URL: https://ghcr.io/v2/homebrew/core/libiconv/blobs/sha256:5ca919781f43941f0f3c625abd01f858a0e7e381c0f369a60f564391083d5aa2 . İndirilen arşivin SHA-256 değeri bu özetle eşleşti; bağımsız imza doğrulaması yapılmadı. Yalnız arşivdeki gerçek statik `libiconv.a` çalışma alanındaki `.tools/darwin-libs/` içine kopyalandı. Stub, eksik sembolü yok sayma veya sistem ayarı değişikliği kullanılmadı. Formula metadata `.tools/libiconv-formula.json` içinde. Paket lisans dosyaları çıkarılan bottle içinde korunur; test çıktısına üçüncü taraf kitaplık gömülüdür ve yayın yapılmaz.
+The official Homebrew formula API provided the arm64_sequoia libiconv 1.19.1 bottle. Its SHA-256 matched 5ca919781f43941f0f3c625abd01f858a0e7e381c0f369a60f564391083d5aa2. The team did not independently verify a signature. It copied only the real static libiconv.a into .tools/darwin-libs/ to resolve the previous -liconv failure. It used no stubs, skipped symbol checks or system configuration changes. Formula metadata was stored in .tools/libiconv-formula.json. License files stayed in the extracted bottle. The test binary incorporated the third-party library and was not published. [Pinned Homebrew bottle](https://ghcr.io/v2/homebrew/core/libiconv/blobs/sha256:5ca919781f43941f0f3c625abd01f858a0e7e381c0f369a60f564391083d5aa2)
 
-Yeniden üretim: mevcut Rust/Zig araçlarını hazırla, doğrulanmış bottle'ı `.tools/libiconv-bottle/` içine aç, `libiconv/1.19.1/lib/libiconv.a` dosyasını `.tools/darwin-libs/libiconv.a` konumuna kopyala. Sonra görev kökünde `source secure/tooling/lld-env.sh` ve yukarıdaki fmt/clippy/test komutlarını `--offline` ile çalıştır. Normal SDK'lı makinede bu alternatif bağlama ortamı gerekmez. xcrun SDK bulma uyarısı sürer; bu deneyin çalışmasına engel olmadı. Tam Apple SDK masaüstü derlemesi, Windows ve Linux doğrulanmadı.
+To reproduce the historical environment, prepare the Rust/Zig tools, unpack the verified bottle under .tools/libiconv-bottle/ and copy libiconv/1.19.1/lib/libiconv.a to .tools/darwin-libs/libiconv.a. At the task root run `source secure/tooling/lld-env.sh` and the fmt/clippy/test commands below with --offline. A machine with a standard SDK can use normal linking. The xcrun SDK discovery warning persisted during the original experiment. Full Apple SDK desktop, Windows and Linux runs remained unverified.
 
-D sonucu yalnız bu sentetik oturum denemesini doğrular. Açık SPKI özeti, canlı oturum iptali/yenileme yarışları, olgun ürün HTTP katmanı ve gizlilik/ağ denetimi aşağıdaki gibi açık kalır. Ürün API'si başlatılmadı. Bu eksikler tamamlanmadan ürün güvenlik kapısı açılmamalıdır.
+Explicit SPKI digest matching, live session revocation/renewal races, a production HTTP layer and privacy/network audits remained open after D. The prototype product API stayed off.
 
-## Çalıştırma
-Rust ve platformun C derleyicisi/SDK/bağlayıcısı gerekir. Bu macOS arm64 çalışma alanında resmi static.rust-lang.org dağıtımından Rust stable 1.101.0, rustfmt ve Clippy yalnız `.tools` içine kuruldu. Sistem ayarları değiştirilmedi.
+## Running the separate experiment
 
-Görev kökünden:
+Use Rust and the platform C compiler, SDK and linker. The original arm64 workspace installed stable Rust 1.101.0, rustfmt and Clippy under .tools from static.rust-lang.org without changing system settings.
+
+From the original task root:
+
 ```sh
 export RUSTUP_HOME="$PWD/.tools/rustup"
 export CARGO_HOME="$PWD/.tools/cargo"
@@ -23,104 +25,77 @@ export CARGO_HOME="$PWD/.tools/cargo"
 .tools/cargo/bin/cargo clippy --locked --manifest-path secure/Cargo.toml --all-targets -- -D warnings
 .tools/cargo/bin/cargo test --locked --manifest-path secure/Cargo.toml
 ```
-Başka makinede standart Rust kurulumu ile aynı komutların `cargo` bölümünü kullan. Cargo.lock korunmalı. İlk bağımlılık ediniminden sonra `--offline` eklenebilir. Testler loopback üzerinde geçici dinleyiciler açar; ürün dinleyicisi başlatılmaz.
 
-## Bileşenler ve entegrasyon sınırı
-- `src/lib.rs`: tekrar kullanılabilir sentetik Session/Grant, IPv4 loopback portunu önce bağlar; sonra oturuma özel rcgen sertifikası ve 256 bit rastgele Bearer üretir. rustls HTTPS, 3 saniyelik bağlantı süresi, 8192 bayt başlık sınırı, Host/Origin kontrolü. Drop ve close dinleyiciyi kapatır.
-- `src/bin/client.rs`: güvenilir ebeveynin anonim stdin borusundan en fazla 16384 bayt Grant alır. GET/POST durumlarını yazar; hatalar genel mesajdır. Sırlar argv/env/pano veya diske konmaz. Süreç seçimi ve boru güvenilir ebeveynin sorumluluğudur.
-- İstemci yalnız Grant sertifikasına güvenir; sistem kökleri, proxy, yönlendirme, erken veri, otomatik tekrar ve boş bağlantı havuzu kapalıdır. Sayısal IPv4 hedef kullanılır. Her call yeni istemci/TLS bağlantısı kurar.
-- İstemciyi seçen süreç Grant'i yalnız mevcut canlı oturum için vermeli. D başarısı kanıtlanmadan ürün koduna bağlanmamalı.
+With a standard installation, run cargo directly and retain Cargo.lock. Add --offline after dependency acquisition. Tests open temporary loopback listeners.
 
-## Hazırlanan kontroller
-| Test | Beklenen sonuç | Gerçek çalıştırma |
+## Components and integration boundary
+
+- src/lib.rs provided a reusable synthetic Session and Grant. It bound the IPv4 loopback port before generating an rcgen certificate and a random 256-bit session bearer. It used rustls HTTPS, a three-second connection timeout, an 8,192-byte header limit, Host/Origin checking and listener closure on Drop or close.
+- src/bin/client.rs accepted a Grant of at most 16,384 bytes through a trusted parent's anonymous stdin pipe. It printed GET/POST statuses and generic errors. Secrets stayed out of argv, environment, clipboard and disk. The parent selected the executable and managed the pipe.
+- The client trusted only the Grant certificate, disabled system roots, proxying, redirects, early data, automatic retries and idle connection pooling, and used numeric IPv4. Each call established a new client/TLS connection.
+- The selecting process was responsible for providing a Grant for the live session only. The historical handoff required evidence for D before product integration.
+
+## Executed checks
+
+| Test | Expected result | Status on 28 December |
 |---|---|---|
-| session: 10 aç/kapat döngüsü | Her döngü GET/POST 200 | Geçti (2026-12-28) |
-| Eksik/yanlış Bearer, Origin, dolu port | 401/403, ikinci bind başarısız | Geçti (2026-12-28) |
-| Eski sertifika / eski Bearer | TLS reddi / 401 | Geçti (2026-12-28) |
-| receiver: 10 döngü GET sonrası dinleyici değişimi | Eski Grant GET/POST başarısız, alıcıda 0 çözülen HTTP baytı | Geçti (2026-12-28) |
-| receiver: yanlış sertifika | İstek başarısız, alıcıda 0 çözülen HTTP baytı | Geçti (2026-12-28) |
-| receiver: GET/POST 307 yönlendirmesi | 307 döner, hedefte 0 HTTP baytı | Geçti (2026-12-28) |
-| Ayrı istemci anonim borusu | Yalnız iki 200 satırı | Geçti (2026-12-28) |
-| close / Drop | Eski hedef GET/POST başarısız | Geçti (2026-12-28) |
-| Bozuk / aşırı büyük boru girdisi | Genel hata, içerik çıktısı yok | Geçti (2026-12-28) |
+| Session, ten enable/disable cycles | GET/POST 200 on each cycle | Passed |
+| Missing/incorrect bearer, Origin, occupied port | 401/403, second bind fails | Passed |
+| Stale certificate / bearer | TLS rejection / 401 | Passed |
+| Receiver replaced after GET, ten cycles | Old Grant GET/POST fail, zero decrypted HTTP bytes at receiver | Passed |
+| Wrong receiver certificate | Request fails, zero decrypted HTTP bytes at receiver | Passed |
+| GET/POST 307 redirect | Returns 307, zero HTTP bytes at destination | Passed |
+| Separate client anonymous pipe | Exactly two 200 lines | Passed |
+| close / Drop | GET/POST to old destination fail | Passed |
+| Malformed / oversized pipe input | Generic error, no input content in output | Passed |
 
-Alıcı testi TLS sonrası okunan uygulama baytlarını sayar; sıfır değer anahtar ve gövdenin de sıfır olduğunu sınar. TLS el sıkışma trafiğini sıfır saymaz. Test kaynaklarının varlığı, çalışmış kanıt değildir.
+The receiver counted application bytes read after TLS. Zero meant neither credential nor body reached it. The count excluded TLS handshake traffic. The evidence came from executing the tests.
 
-## Gerçek sonuçlar — 2026-12-27, macOS arm64
-- Resmi çalışma alanı rustfmt/Clippy kurulumu tamamlandı (`tooling-results.txt`).
-- `cargo fmt --check`: geçti; boş `fmt-results.txt`, çıkış 0. Rust sözdizimi/biçimi kontrolüdür; tip doğrulaması değildir.
-- `cargo metadata --locked --offline --no-deps`: geçti; manifest hedefleri okunabildi.
-- `cargo clippy --locked --offline --all-targets -- -D warnings`: ortam engeli; uygulama için statik analiz sonucu yok (`clippy-results.txt`).
-- `cargo test --locked --offline`: ortam engeli; testler başlamadı (`test-results.txt`).
-- Engel: `xcrun: invalid active developer path (/Library/Developer/CommandLineTools)`; bağımlılık build script'i cc ile bağlanamıyor. Sistem bileşeni kurulmadı.
-- Windows ve Linux çalıştırılmadı. Yanlış hedefe sıfır sır/gövde henüz kanıtlanmadı.
+## Initial results on 27 December 2026, macOS arm64
 
-## Kalan güvenlik işleri ve kararlar
-Olgun rustls/reqwest/rcgen kullanılır; özel kriptografi yok. Bu dar deneyde manuel HTTP başlık ayrıştırıcısı yalnız sentetik uçlar içindir. POST gövdesi okunmaz/şeması doğrulanmaz. Ürün entegrasyonundan önce olgun HTTP ayrıştırıcısı, gövde/eşzamanlılık sınırları ve sabit zamanlı Bearer karşılaştırması gerekir.
+- Official workspace rustfmt/Clippy installation completed (tooling-results.txt).
+- cargo fmt --check passed with empty fmt-results.txt and exit 0. It checked syntax and formatting.
+- cargo metadata --locked --offline --no-deps passed and read manifest targets.
+- cargo clippy --locked --offline --all-targets -- -D warnings was blocked by the environment before application analysis (clippy-results.txt).
+- cargo test --locked --offline was blocked before tests started (test-results.txt).
+- xcrun reported an invalid active developer path at /Library/Developer/CommandLineTools. A dependency build script could not link with cc. The team installed no system component.
+- Windows and Linux were untested. The zero-secret/body result for a wrong recipient still lacked evidence on that date.
 
-Tek sertifika güven kökü olarak kullanılır; sözleşmedeki ayrıca açık SPKI özeti eşlemesi henüz yok. Grant, iptal edilebilir canlı oturum tanıtıcısı değildir. Anahtar yenileme, eşzamanlı iptal/çökme yarışları, günlük/önbellek ve ağ kaydı denetimi tamamlanmalı. HTTP yanıtının başlık/gövde ayrıntıları için ürün sözleşmesi D'den geniştir.
+## Integration work left by the experiment
 
-Sonraki adım: ürün entegrasyonunda açık SPKI ve canlı iptal sözleşmesini tamamla; ürün güvenlik kapısı bu ek koşullar doğrulanana kadar kapalı kalır. Araç kurulumu sorusu kullanıcı tarafından yanıtlanmıştır; dar D testleri için bağlama engeli artık yoktur. Süreç ayrımı ele geçirilmiş işletim sistemine karşı koruma sağlamaz; genel harici istemciler güven sözleşmesini kendiliğinden karşılamaz.
+The experiment used rustls, reqwest and rcgen. Its manual HTTP header parser handled the synthetic routes. It did not read or validate a POST body. The handoff proposed a production HTTP parser, body/concurrency bounds and constant-time bearer comparison for integration.
 
-## Zig denemesi — 2026-12-27
-Resmi https://ziglang.org/download/index.json içindeki 0.15.2 aarch64-macos dağıtımı
-https://ziglang.org/download/0.15.2/zig-aarch64-macos-0.15.2.tar.xz adresinden çalışma alanına alındı.
-SHA-256: 3cc2bab367e185cdfb27501c4b30b1b0653c28d9f73df8dc91488e66ece5fa6b.
-Arşivin özeti resmi HTTPS diziniyle karşılaştırıldı ve eşleşti; ayrı imza doğrulaması yapılmadı.
-Zig version: 0.15.2. Sistem ayarı değiştirilmedi.
+Trust used a single certificate. Separate explicit SPKI digest matching remained open. A Grant did not represent a revocable live session. Credential rotation, concurrent revocation/crash cases, log/cache checks and network capture remained to be completed. The product header and body contract exceeded D's scope.
 
-CC ve Rust hedef bağlayıcısı .tools/zig-cc, AR .tools/zig-ar olarak seçildi.
-Sarmalayıcı arm64-apple-macosx hedefini aarch64-macos olarak çevirir;
-Rust -arch arm64 girdisini Zig'in yerel arm64 hedefi için kaldırır.
-TMPDIR ve Zig önbellekleri çalışma alanındadır.
-Sarmalayıcı kopyaları tooling/ altında; çalıştırmak için Zig diziniyle aynı .tools dizinine koy.
+The original next step was to finish SPKI and live-revocation behavior in product integration and verify the new conditions. The owner had answered the tool installation question. Linking was resolved for D. Process isolation assumed a trusted operating system, and arbitrary third-party clients required separate validation against the trust contract.
 
-İlk mimari adı ve geçici dizin hataları giderildi. ring C/assembly nesneleri ve
-libring_core arşivi Zig ile üretildi; Apple SDK bu adımda gerekmedi.
-Clippy ve cargo test bağımlılık proc-macro bağlamasında durdu:
-error: unsupported linker arg: -exported_symbols_list.
-Sembol görünürlüğü seçeneği kaldırılmadı. Tam çıktılar zig-clippy-results.txt
-ve zig-test-results.txt içinde. Her iki komutun çıkışı 101; uygulama analizi
-ve 10 döngülük testler başlamadı. Bu sonuç güvenlik testi başarısızlığı değil,
-araç uyumluluğu nedeniyle çalıştırılamamadır.
+## Zig experiment on 27 December 2026
 
-Yeniden üretim: önce yukarıdaki Rust ortam değişkenlerine ek olarak
-TMPDIR=$PWD/.tools/tmp, ZIG_GLOBAL_CACHE_DIR=$PWD/.tools/zig-cache,
-ZIG_LOCAL_CACHE_DIR=$PWD/.tools/zig-cache/local, CC=$PWD/.tools/zig-cc,
-AR=$PWD/.tools/zig-ar ve CARGO_TARGET_AARCH64_APPLE_DARWIN_LINKER=$PWD/.tools/zig-cc
-değerlerini export et; aynı Clippy/test komutlarını --offline ile çalıştır.
+The team downloaded the [official 0.15.2 aarch64-macos archive](https://ziglang.org/download/0.15.2/zig-aarch64-macos-0.15.2.tar.xz) from the [Zig index](https://ziglang.org/download/index.json). SHA-256 matched the official HTTPS index at 3cc2bab367e185cdfb27501c4b30b1b0653c28d9f73df8dc91488e66ece5fa6b. No independent signature was checked. Zig reported 0.15.2. System settings stayed unchanged.
 
-Apple SDK kullanan ürün masaüstü entegrasyonu ve standart Apple bağlayıcısıyla
-testler ayrıca doğrulanmadı. Zig, mevcut derleyici/SDK erişim engelini tamamen
-çözmedi. Kullanılabilir ve uyumlu macOS bağlama ortamı gerekir; yeniden kurulum
-istenmedi. Eski kaynak arşivi korunur. API kapısı kapalı, yayın yok.
+CC and the Rust target linker used .tools/zig-cc. AR used .tools/zig-ar. The wrapper mapped arm64-apple-macosx to aarch64-macos and removed Rust's -arch arm64 for Zig's native arm64 target. TMPDIR and Zig caches lived in the workspace. Wrapper copies under tooling/ belonged in the same .tools directory as Zig.
 
-## rust-lld inceleme devamı — 2026-12-27
-Önceki `-exported_symbols_list` engeli dar proc-macro denemesinde aşıldı.
-Rust dağıtımındaki rust-lld `-flavor darwin -help` bu seçeneği destekliyor.
-Stable rustc için `-C linker-flavor=ld64.lld` kullanıldı (`darwin-lld` adı unstable).
-Zig dağıtımının libSystem.tbd dosyası ve yalnız çalışma alanındaki libc.tbd/libm.tbd
-sembolik takma adlarıyla proc-macro bağlandı; consumer.rs bunu yükleyip metadata
-üretti (çıkış 0). Bunlar tam Apple SDK yerine geçmez.
+After fixing the initial architecture name and temporary directory errors, Zig built ring C/assembly objects and libring_core without an Apple SDK. Clippy and cargo test stopped while linking a dependency proc macro with `error: unsupported linker arg: -exported_symbols_list`. The team retained the symbol visibility option. zig-clippy-results.txt and zig-test-results.txt recorded exit 101 for both commands. Application analysis and ten-cycle tests had not started.
 
-Uygulama ilk kez tip kontrolüne ulaştı. ServerConfig açık ring provider ile kuruldu;
-ring'in PQ desteği uyarısı bu deney için yerel ve açıklamalı allow ile sınırlandı.
-Reqwest'in yalnız HTTP/3 için sunduğu tls_early_data çağrısı kaldırıldı; HTTP/3
-özelliği kapalı ve kullanılan rustls yolunda early data varsayılan kapalı.
-`cargo clippy --locked --offline --all-targets -- -D warnings` geçti.
+In addition to the Rust environment variables above, the historical run exported:
 
-Test bağlaması önce Zig'in UBSan runtime sembollerinde durdu. Normal,
-sanitizer içermeyen C derlemesi için CFLAGS=-fno-sanitize=undefined ile tekrarlandı;
-sanitizer doğrulaması iddia edilmez. Son somut engel:
-`rust-lld: error: library not found for -liconv`.
-10 döngü ve negatif senaryolar başlamadı; güvenlik sonucu yok.
-Apple xcrun/SDK erişim sorunu sürüyor; yeniden kurulum gerekliliği çıkarılmadı.
-libiconv için sahte stub veya sembol çözümünü atlayan seçenek kullanılmadı.
+```sh
+export TMPDIR="$PWD/.tools/tmp"
+export ZIG_GLOBAL_CACHE_DIR="$PWD/.tools/zig-cache"
+export ZIG_LOCAL_CACHE_DIR="$PWD/.tools/zig-cache/local"
+export CC="$PWD/.tools/zig-cc"
+export AR="$PWD/.tools/zig-ar"
+export CARGO_TARGET_AARCH64_APPLE_DARWIN_LINKER="$PWD/.tools/zig-cc"
+```
 
-Yeniden üretim: .tools/darwin-libs içinde libc.tbd ve libm.tbd dosyalarını
-../zig-aarch64-macos-0.15.2/lib/libc/darwin/libSystem.tbd hedefine symlink yap;
-görev kökünde `source secure/tooling/lld-env.sh`, sonra yukarıdaki cargo komutları.
-Kanıtlar: lld-help.txt, lld-probe-results.txt, lld-probe-load-results.txt,
-lld-clippy-results.txt ve lld-test-results.txt. Proc-macro kaynakları tooling/lld-probe/.
-Windows/Linux ve Apple SDK masaüstü kontrolleri çalışmadı. Ürün API kapalı; yayın yok.
-Önceki kaynak arşivi tarihsel sürümdür; yeni arşiv ayrıca teslim edilir.
+It repeated Clippy and tests with --offline. Product desktop integration with the Apple SDK and tests with the standard Apple linker remained unverified. A compatible macOS linker was still needed. The team requested no reinstall, preserved the previous archive, kept the product API disabled and published no release.
+
+## rust-lld follow-up on 27 December 2026
+
+A narrow proc-macro experiment overcame the earlier -exported_symbols_list blocker. The Rust distribution's rust-lld -flavor darwin -help listed support. Stable rustc used `-C linker-flavor=ld64.lld`, as the darwin-lld name was unstable. The proc macro linked with Zig's libSystem.tbd and workspace-only libc.tbd/libm.tbd symlinks. consumer.rs loaded it and produced metadata (exit 0). This tested only a subset of the complete Apple SDK.
+
+Application type checking ran for the first time. ServerConfig selected the ring provider explicitly. The ring PQ warning used a documented allow local to this experiment. Reqwest exposed tls_early_data only for HTTP/3, so that call was removed. HTTP/3 was disabled and early data was disabled by default on the selected rustls path. cargo clippy --locked --offline --all-targets -- -D warnings passed.
+
+Test linking initially stopped on Zig UBSan runtime symbols. The team repeated a conventional, uninstrumented C build with CFLAGS=-fno-sanitize=undefined. Sanitizer validation was untested. The next failure was `rust-lld: error: library not found for -liconv`. Ten-cycle and negative cases had not run. The xcrun/SDK access problem remained. The team did not infer that reinstalling was necessary or use a fake libiconv stub or skipped symbol resolution.
+
+For historical reproduction, symlink libc.tbd and libm.tbd in .tools/darwin-libs to ../zig-aarch64-macos-0.15.2/lib/libc/darwin/libSystem.tbd. At task root run `source secure/tooling/lld-env.sh`, then the cargo commands above. Evidence was recorded in lld-help.txt, lld-probe-results.txt, lld-probe-load-results.txt, lld-clippy-results.txt and lld-test-results.txt. Proc-macro sources were under tooling/lld-probe/. Windows/Linux and Apple SDK desktop checks had not run. The product API stayed off. The original archive remained a historical version, with a separate new archive delivered.

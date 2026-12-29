@@ -1,86 +1,82 @@
+# Historical model source and distribution review
 
-# Model kaynağı ve dağıtım kontrolü
-Tarih: 2026-12-27. TES-19 sözleşmesi esas alınmıştır. Yayın yapılmaz.
+27 December 2026. Based on the TES-19 contract. The review did not authorize publication.
 
-| Alan | Doğrulanan yayıncı metadatası |
+| Field | Verified publisher metadata |
 |---|---|
-| Resmî yayıncı/depo | Qwen/Qwen2.5-1.5B-Instruct-GGUF |
-| Sabit revizyon | 91cad51170dc346986eccefdc2dd33a9da36ead9 |
-| Dosya / nicemleme | qwen2.5-1.5b-instruct-q4_k_m.gguf / Q4_K_M |
-| Boyut | 1117320736 bayt |
+| Official publisher/repository | Qwen/Qwen2.5-1.5B-Instruct-GGUF |
+| Pinned revision | 91cad51170dc346986eccefdc2dd33a9da36ead9 |
+| File and quantization | qwen2.5-1.5b-instruct-q4_k_m.gguf / Q4_K_M |
+| Size | 1,117,320,736 bytes |
 | LFS SHA-256 | 6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e |
-| Lisans | Apache-2.0; sabit revizyondaki LICENSE HTTP 200 ile alındı |
-| Bildirim | Copyright 2024 Alibaba Cloud; depo listesinde ayrı NOTICE bulunmuyor |
+| License | Apache-2.0. The LICENSE at the pinned revision returned HTTP 200. |
+| Notice | Copyright 2024 Alibaba Cloud. The repository listing had no separate NOTICE. |
 
-İndirme: https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/91cad51170dc346986eccefdc2dd33a9da36ead9/qwen2.5-1.5b-instruct-q4_k_m.gguf
+The reference file was identified by its [pinned download URL](https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/91cad51170dc346986eccefdc2dd33a9da36ead9/qwen2.5-1.5b-instruct-q4_k_m.gguf). The original evidence used evidence/qwen-source.json from the [official API](https://huggingface.co/api/models/Qwen/Qwen2.5-1.5B-Instruct-GGUF?blobs=true), evidence/LICENSE and evidence/README.md at the same revision. This review did not download weights. Local file integrity and real inference still needed testing.
 
-Kanıtlar: evidence/qwen-source.json (resmî API yanıtı), evidence/LICENSE ve evidence/README.md (aynı sabit revizyon). API: https://huggingface.co/api/models/Qwen/Qwen2.5-1.5B-Instruct-GGUF?blobs=true
-Model indirilmedi; yayıncı SHA değeri yerel dosya bütünlüğü veya gerçek çıkarım kanıtı değildir.
-
-| Kontrol | Kabul / kanıt | Durum / sorumlu |
+| Check | Acceptance or evidence | Status or owner at handoff |
 |---|---|---|
-| Kaynak kartı | Yayıncı, revizyon, lisans, boyut, nicemleme, SHA ve sabit URL | Metadata doğrulandı / TES-22 |
-| Dosya bütünlüğü | Tam indirme sonrası bayt ve SHA eşleşmesi; GGUF biçim kontrolü | Yapılmadı / TES-23 ve TES-24 |
-| Edinim güvenliği | Geçici dosya, atomik kayıt; yanlış özet/biçim, kesinti, dolu diskte sıfır hatalı etkinleştirme; sağlam kopya korunur | Yapılmadı / TES-23 ve TES-24 |
-| Yerel dosya | Referanssız dosyada uyarı ve açık onay; depo kodu çalıştırılmaz | Yapılmadı / TES-23 ve TES-24 |
-| Model lisans paketi | Apache 2.0 metni ve mevcut telif/bildirimleri koru; değişiklik varsa belirt; modelin uygulamaya dahil edilmesi ile kullanıcı indirmesini kaydet | Kaynak incelendi; paket kontrol edilmedi |
-| Diğer bileşenler | Tauri, llama.cpp, WebView ve bağımlılık sürümleri, lisansları ve üçüncü taraf bildirim envanteri | Paket oluşunca mimar ve QA |
-| Windows | Çevrimdışı WebView2/MSI, paket bütünlüğü ve temiz kurulum | Yapılmadı |
-| macOS | İmza, noter onayı, WKWebView, paket bütünlüğü | Yapılmadı |
-| Ubuntu | WebKitGTK/deb bağımlılıkları, bütünlük ve çevrimdışı kurulum | Yapılmadı |
-| Yayın | Bu görevde yayın yetkisi yok | Yayın yapılmadı |
+| Source card | Publisher, revision, license, size, quantization, SHA and pinned URL | Metadata verified by TES-22 |
+| File integrity | Match bytes and SHA after full download, check GGUF format | Untested, TES-23 and TES-24 |
+| Acquisition safety | Temporary file and atomic registration. Wrong digest/format, interruption and full disk cause zero invalid activations and preserve a valid copy. | Untested, TES-23 and TES-24 |
+| Local file | Warn and request explicit consent without reference digest. Never execute repository code. | Untested, TES-23 and TES-24 |
+| Model license package | Preserve Apache 2.0 text, copyrights and notices. Describe modifications and whether weights ship with the app or are acquired by the user. | Source reviewed, package unchecked |
+| Other components | Inventory Tauri, llama.cpp, WebView and dependency versions, licenses and third-party notices. | Architect and QA after package creation |
+| Windows | Offline WebView2/MSI, package integrity and clean install | Untested |
+| macOS | Signing, notarization, WKWebView and package integrity | Untested |
+| Ubuntu | WebKitGTK/deb dependencies, integrity and offline installation | Untested |
+| Publication | No authorization for this task | Unpublished |
 
-Açık kararlar: minimum bellek/hız eşikleri ilk gerçek cihaz verisinden sonra belirlenecek. Denenmemiş satırlar destek beyanı oluşturmaz. Paket lisans envanteri tamamlanmadan dağıtım uygunluğu tamamlanmış sayılmaz.
+Minimum memory and speed thresholds required the first real device data. Untested rows established no support claims. Distribution review required a complete package license inventory.
 
+## Historical device acceptance matrix
 
-# Cihaz kabul matrisi
-TES-19 sözleşmesi, 2026-12-27. Bütün fiziksel cihaz testleri henüz yapılmadı. Aşağıdaki tablo test planıdır; sonuç veya destek iddiası değildir.
+TES-19 contract, 27 December 2026. All physical device rows remained untested at this review.
 
-| Kimlik | Sistem | Bellek | İşlemci yolu | Kurulum | Sonuç |
+| ID | System | Memory | Processor path | Installation or check | Original result |
 |---|---|---|---|---|---|
-| W8 | Windows 11 x64 | 8 GB | CPU | WebView2 çevrimdışı / MSI | Yapılmadı |
-| W16 | Windows 11 x64 | 16 GB | CPU | WebView2 çevrimdışı / MSI | Yapılmadı |
-| MC8 | macOS arm64 | 8 GB birleşik | CPU | WKWebView / imzalı noter onaylı paket | Yapılmadı |
-| MC16 | macOS arm64 | 16 GB birleşik | CPU | WKWebView / imzalı noter onaylı paket | Yapılmadı |
-| MM8 | macOS arm64 | 8 GB birleşik | Metal | Metal hatasında görünür CPU dönüşü | Yapılmadı |
-| MM16 | macOS arm64 | 16 GB birleşik | Metal | Metal hatasında görünür CPU dönüşü | Yapılmadı |
-| U8 | Ubuntu 24.04 x64 | 8 GB | CPU | WebKitGTK / deb | Yapılmadı |
-| U16 | Ubuntu 24.04 x64 | 16 GB | CPU | WebKitGTK / deb | Yapılmadı |
+| W8 | Windows 11 x64 | 8 GB | CPU | Offline WebView2 / MSI | Untested |
+| W16 | Windows 11 x64 | 16 GB | CPU | Offline WebView2 / MSI | Untested |
+| MC8 | macOS arm64 | 8 GB unified | CPU | WKWebView / signed and notarized package | Untested |
+| MC16 | macOS arm64 | 16 GB unified | CPU | WKWebView / signed and notarized package | Untested |
+| MM8 | macOS arm64 | 8 GB unified | Metal | Visible CPU recovery on Metal error | Untested |
+| MM16 | macOS arm64 | 16 GB unified | Metal | Visible CPU recovery on Metal error | Untested |
+| U8 | Ubuntu 24.04 x64 | 8 GB | CPU | WebKitGTK / deb | Untested |
+| U16 | Ubuntu 24.04 x64 | 16 GB | CPU | WebKitGTK / deb | Untested |
 
-## Her satırın zorunlu kabul kanıtı
-- Temiz çevrimdışı kurulum ve yeniden açılış; model seç, yükle, akışlı sohbet, durdur, tekrar üret ve dosyayı koruyarak boşalt. API varsayılan kapalı; sohbet çalışırken dinleyici sayısı sıfır.
-- 10 yükle/üret/iptal/boşalt döngüsünde sıfır geç parça ve yetim süreç. Yardımcı çökünce ana uygulama açık kalır; yeniden yükleme ve yetersiz bellekten kısa bağlam/küçük modelle dönüş çalışır.
-- Edinim dışında sıfır dış DNS/bağlantı girişimi. Başarı, hata, iptal ve yeniden açılışta sentetik içerik/sır günlük, tanı, geçmiş ve kalıcı önbellekte sıfır eşleşme.
-- Güvenli API denemesi TES-20 kapısına bağlıdır. Panel ve ayrı istemci gerçek modelle doğrulanmış GET 200, POST 200 ve boş olmayan choices[0].message.content alır. Sahte yanıt kanıtları ayrı tutulur.
-- Eksik/yanlış/eski anahtar her iki uçta 401 ve sıfır model bilgisi; LAN/izinsiz Origin reddi; kapatınca üretim durur ve port bırakılır.
-- GET boşta boş liste, hazır/meşgulken tek etkin kimlik. JSON ve SSE; sıralı delta.content, bitiş nedeni ve normal bitişte tek [DONE]. Kopma iptal; hata başarı olarak kapanmaz.
-- Geçersiz alan/bağlam 400, yanlış model 404, ikinci üretim 429, motor hazır değil 503. Sessiz kırpma/otomatik indirme yok.
-- Paket bütünlüğü, üçüncü taraf bildirimleri ve model dağıtım hakları kaydı satıra bağlanır.
+### Evidence originally requested for each row
 
-## Ölçüm protokolü
-Qwen dosya SHA ve motor revizyonu sabitlenir. Her raporda OS sürümü, cihaz/CPU/GPU, sürücü, toplam ve boş bellek, iş parçacığı, gerçek backend ve dönüş nedeni kaydedilir. Bağlam 2048; istem ve örnekleme ayarları önceden sabitlenip rapora eklenir. İstem/sır tanı günlüklerine yazılmaz.
+- Clean offline install and reopen. Select a model, load, stream chat, stop, regenerate and unload while preserving the file. Sharing starts off and local chat uses zero listeners.
+- Ten load/generate/cancel/unload cycles with zero late chunks and orphan processes. The app survives helper crash. Retry after low memory with shorter context or a smaller model.
+- Zero outbound DNS/connection attempts outside acquisition. Across success, failure, cancellation and reopening, zero matches for synthetic content or secrets in logs, diagnostics, history and persistent caches.
+- The API experiment depended on TES-20. A panel and separate client should receive verified GET 200 and POST 200 with nonempty choices[0].message.content from a real model. Record synthetic responses separately.
+- Missing, wrong and stale keys receive 401 on both routes and reveal no model information. Deny LAN and unauthorized Origin under the historical contract. Closing stops generation and releases the port.
+- GET lists no models when idle and one active ID when ready or busy. Check JSON and SSE, ordered delta.content, finish reason and exactly one normal [DONE]. A disconnect cancels generation. Errors remain distinguishable from success.
+- Reject invalid fields/context with 400, wrong model with 404, a second generation with 429 and an unavailable engine with 503. Reject silent truncation and automatic download.
+- Attach package integrity, third-party notices and model distribution rights to each device record.
 
-Üç ayrı soğuk süreç açılışı ve beş sıcak istek ayrı örneklerle tutulur. Soğuk süreç açılışı işletim sistemi dosya önbelleğinin temizlendiği anlamına gelmez; önbellek koşulu kaydedilir. Yükleme başlangıcından hazır olana yükleme süresi; kabulden ilk içerik tokenına süre; ilk tokendan sonra üretilen token sayısı / süre; uygulama ve yardımcı tepe RAM/VRAM ölçülür. Birleşik bellek bir kez sayılır. Sayaç kapsamı ve örnekleme aralığı raporlanır.
+### Original measurement protocol
 
-| Satır/koşu | Yükleme ms | İlk token ms | Sonraki token/s | Tepe RAM/VRAM | Sonuç/hata |
+Pin the Qwen file SHA and engine revision. Record OS, device/CPU/GPU, driver, total and free memory, threads, actual backend and fallback reason. Fix context at 2048. Record the predetermined prompt and sampling settings in the experiment report. Keep prompts and credentials out of diagnostics.
+
+Record three cold process launches and five warm requests individually. Record OS file-cache conditions separately from process startup. Measure load-to-ready, acceptance-to-first-content, tokens generated after the first divided by elapsed time, and app/helper peak RAM/VRAM. Count unified memory once. Report which counters were included and their sampling interval.
+
+| Device run | Load ms | First token ms | Subsequent tokens/s | Peak RAM/VRAM | Result/error |
 |---|---|---|---|---|---|
-| Her cihaz: C1–C3 (ayrı süreç) | Ölçülmedi | Ölçülmedi | Ölçülmedi | Ölçülmedi | Yapılmadı |
-| Her cihaz: H1–H5 (sıcak) | Uygulanmaz | Ölçülmedi | Ölçülmedi | Ölçülmedi | Yapılmadı |
+| C1–C3 (separate processes) | Unmeasured | Unmeasured | Unmeasured | Unmeasured | Untested |
+| H1–H5 (warm) | N/A | Unmeasured | Unmeasured | Unmeasured | Untested |
 
-Her metrik için soğuk ve sıcak gruplarda medyan ve min–maks aralığı ayrı verilir. Başarısız koşular paydada kalır; hata ve eksik ölçüm açıkça işaretlenir. Minimum bellek ve hız eşikleri ilk cihaz verisine kadar açıktır; şu anda performans geçti/kaldı kararı verilmez.
+Report median and min–max for each metric separately for cold and warm groups. Keep failed runs in the denominator and mark failures or missing data. Performance acceptance and minimum memory/speed thresholds remained open pending device data.
 
-TES-23 uygulama/motor ve paket kanıtını, TES-24 bağımsız QA gerçek model/platform ölçümlerini üretir. Bu belge testlerin yerine geçmez. CUDA ve Vulkan kapsam dışı adaylardır. Yayın yapılmaz.
+TES-23 was to supply application/engine and package evidence. TES-24 was to produce independent QA measurements on real models and platforms. CUDA and Vulkan were proposed exclusions. No release was published.
 
+## Historical integration handoff
 
+27 December 2026. Direction 1b133080-c278-46fc-8639-9a6e3ee10f1a removed the shared-folder copy requirement. The task workspace and task document served as delivery. No release was published.
 
+The original archive was to be unpacked at project root with the relative paths below. Paths beginning with evidence/ in its source card were relative to docs/. These digests identify original documents before translation.
 
-# Entegrasyon teslimi
-
-2026-12-27. Son yönlendirme 1b133080-c278-46fc-8639-9a6e3ee10f1a ile ortak klasöre kopyalama şartı kaldırıldı. Mevcut görev alanı ve görev belgesi teslim için kullanılır. Yayın yapılmadı.
-
-Arşivi proje köküne açın; aşağıdaki göreli yolları koruyun. Kaynak kartındaki evidence/ yolları docs/ dizinine göredir.
-
-| Göreli yol | Bayt | Yerel dosya SHA-256 |
+| Relative path | Bytes | Local file SHA-256 |
 |---|---|---|
 | docs/model-source-and-distribution.md | 2670 | 7093d43947c02766b3520938b5636c7b18746adc864b788a125a5b4b212a862d |
 | docs/device-acceptance-matrix.md | 4169 | ea3adbf9ea6efb7a5b86f36a2d02abafad7367db6ee5c92bbc2bdeba8e75c020 |
@@ -88,7 +84,6 @@ Arşivi proje köküne açın; aşağıdaki göreli yolları koruyun. Kaynak kar
 | docs/evidence/LICENSE | 11343 | 832dd9e00a68dd83b3c3fb9f5588dad7dcf337a0db50f7d9483f310cd292e92e |
 | docs/evidence/README.md | 4856 | 57c72d4010fb11a98fc8e62dc8ef112b23a7a7525b71e571ca978d35cb3b2eec |
 
-Saklanan resmi API kanıtındaki sabit revizyon, dosya, boyut ve LFS SHA-256 kaynak kartıyla eşleşti. Apache 2.0 lisans metni mevcut. Sekiz cihaz satırı ve ölçüm protokolü TES-19 ile karşılaştırıldı. Önceki kaynak doğrulaması kullanıldı; yeniden indirme yapılmadı. Resmi kaynak URL’leri kaynak kartında ve evidence/README.md içinde bulunur.
+The stored official API evidence matched the source card for revision, file, size and LFS SHA-256. The Apache 2.0 text was present. Eight device rows and the protocol were compared to TES-19. The review reused the earlier source verification without another download. The source card and evidence/README.md identified the official URLs.
 
-Model indirilmedi; model bütünlüğü, gerçek çıkarım, fiziksel cihaz testleri ve paket dağıtım uygunluğu doğrulanmadı. Envanter özetleri dokümantasyon dosyalarına aittir. TES-23 motor/edinim/paket kanıtını, TES-24 bağımsız QA ölçümlerini üretir. API çalışmaları TES-20 kapısına bağlıdır. Minimum hız/bellek eşikleri ilk cihaz verisine kadar açıktır.
-
+At that point model integrity, real inference, physical-device tests and package distribution suitability remained unverified. The inventory digests refer to documentation files. TES-23 owned engine/acquisition/package evidence and TES-24 independent QA measurements. API work depended on TES-20, and minimum speed/memory thresholds awaited the first device data.

@@ -201,3 +201,6 @@ summary {
     padding: 12px 6px;
   }
 }
+[hidden] {
+  display: none !important;
+}

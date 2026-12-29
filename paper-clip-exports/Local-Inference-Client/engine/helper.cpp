@@ -1,5 +1,5 @@
 // Pinned llama.cpp C ABI, isolated process; model is read-only inherited fd 3.
-// stdin/stdout are the only application protocol channels. No HTTP server.
+// stdin/stdout carry requests and replies. Private fd 4 carries cancellation.
 #include "llama.h"
 #include "ggml-backend.h"
 #include <algorithm>
@@ -203,7 +203,14 @@ int main() {
     char architecture[64] = {};
     const auto *vocab = llama_model_get_vocab(model);
     llama_model_meta_val_str(model, "general.architecture", architecture, sizeof(architecture));
-    if (strcmp(architecture, "qwen2") || !llama_vocab_is_eog(vocab, llama_vocab_eos(vocab))) {
+    llama_token beginning = LLAMA_TOKEN_NULL;
+    llama_token ending = LLAMA_TOKEN_NULL;
+    const auto marker = [vocab](const char *text, llama_token &token) {
+        return llama_tokenize(vocab, text, strlen(text), &token, 1, false, true) == 1 &&
+               llama_vocab_is_control(vocab, token);
+    };
+    if (strcmp(architecture, "qwen2") || !marker("<|im_start|>", beginning) ||
+        !marker("<|im_end|>", ending) || beginning == ending || !llama_vocab_is_eog(vocab, ending)) {
         error(f, "UNSUPPORTED_MODEL");
         return 3;
     }
