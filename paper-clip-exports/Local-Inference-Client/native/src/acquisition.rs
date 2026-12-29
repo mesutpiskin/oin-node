@@ -1,8 +1,7 @@
 use crate::registry::{self, StagedModel};
 use std::{
-    fs::{self, OpenOptions},
     io::Write,
-    path::{Path, PathBuf},
+    path::Path,
     sync::atomic::{AtomicBool, Ordering},
     time::Duration,
 };
@@ -13,12 +12,6 @@ pub const REVISION: &str = "91cad51170dc346986eccefdc2dd33a9da36ead9";
 pub const URL:&str="https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/91cad51170dc346986eccefdc2dd33a9da36ead9/qwen2.5-1.5b-instruct-q4_k_m.gguf";
 pub fn catalog() -> serde_json::Value {
     serde_json::json!([{"id":ID,"name":"Qwen2.5 1.5B Instruct","source":"Hugging Face","publisher":"Qwen","revision":REVISION,"license":"Apache-2.0","size":SIZE,"quantization":"Q4_K_M","sha256":SHA256}])
-}
-struct Temporary(PathBuf);
-impl Drop for Temporary {
-    fn drop(&mut self) {
-        let _ = fs::remove_file(&self.0);
-    }
 }
 fn permitted(url: &reqwest::Url) -> bool {
     url.scheme() == "https"
@@ -44,16 +37,7 @@ pub fn download(
     cancel: &AtomicBool,
     mut progress: impl FnMut(u64),
 ) -> Result<StagedModel, &'static str> {
-    fs::create_dir_all(directory).map_err(|_| "UNAVAILABLE")?;
-    let mut nonce = 0u64;
-    let (temporary, mut file) = loop {
-        let path = directory.join(format!(".download-{}-{nonce}.partial", std::process::id()));
-        match OpenOptions::new().write(true).create_new(true).open(&path) {
-            Ok(f) => break (Temporary(path), f),
-            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => nonce += 1,
-            Err(_) => return Err("UNAVAILABLE"),
-        }
-    };
+    let (temporary, mut file) = registry::Temporary::create(directory).map_err(|e| e.code())?;
     if cancel.load(Ordering::SeqCst) {
         return Err("CANCELLED");
     }
@@ -62,7 +46,28 @@ pub fn download(
         .build()
         .map_err(|_| "UNAVAILABLE")?;
     runtime.block_on(async {
-    let transfer=async {
+        tokio::select! {
+            result = transfer(&mut file, cancel, &mut progress) => result,
+            _ = async {
+                while !cancel.load(Ordering::SeqCst) {
+                    tokio::time::sleep(Duration::from_millis(100)).await;
+                }
+            } => Err("CANCELLED")
+        }
+    })?;
+    file.sync_all()
+        .map_err(|e| registry::ImportError::from(e).code())?;
+    drop(file);
+    temporary
+        .verify(SHA256, || cancel.load(Ordering::SeqCst))
+        .map_err(|e| e.code())
+}
+
+async fn transfer(
+    file: &mut impl Write,
+    cancel: &AtomicBool,
+    progress: &mut impl FnMut(u64),
+) -> Result<(), &'static str> {
     let client = reqwest::Client::builder()
         .no_proxy()
         .https_only(true)
@@ -82,32 +87,28 @@ pub fn download(
         return Err("CANCELLED");
     }
     let mut response = client.get(URL).send().await.map_err(|_| "UNAVAILABLE")?;
-    if response.status() != reqwest::StatusCode::OK
-        || !permitted(response.url())
-        || response.content_length().is_some_and(|n| n != SIZE)
-    {
+    if response.status() != reqwest::StatusCode::OK || !permitted(response.url()) {
         return Err("UNAVAILABLE");
     }
 
+    if response.content_length().is_some_and(|n| n != SIZE) {
+        return Err("HASH_MISMATCH");
+    }
     let mut total = 0u64;
     let mut last_percent = 101;
     loop {
         if cancel.load(Ordering::SeqCst) {
             return Err("CANCELLED");
         }
-        let Some(buffer)=response.chunk().await.map_err(|_|"UNAVAILABLE")? else{break};
-        let n=buffer.len();
+        let Some(buffer) = response.chunk().await.map_err(|_| "UNAVAILABLE")? else {
+            break;
+        };
+        let n = buffer.len();
         total += n as u64;
         if total > SIZE {
             return Err("HASH_MISMATCH");
         }
-        file.write_all(&buffer[..n]).map_err(|e| {
-            if e.raw_os_error() == Some(libc::ENOSPC) {
-                "DISK_FULL"
-            } else {
-                "UNAVAILABLE"
-            }
-        })?;
+        write_chunk(file, &buffer)?;
         let percent = total * 100 / SIZE;
         if percent != last_percent {
             progress(percent);
@@ -118,28 +119,54 @@ pub fn download(
         return Err("HASH_MISMATCH");
     }
     Ok(())
-    };
-    tokio::select!{
-        result=transfer=>result,
-        _=async{while !cancel.load(Ordering::SeqCst){tokio::time::sleep(Duration::from_millis(100)).await;}}=>Err("CANCELLED")
-    }
-    })?;
-    file.sync_all().map_err(|_| "DISK_FULL")?;
-    drop(file);
-    registry::stage(&temporary.0, directory, Some(SHA256), false, || {
-        cancel.load(Ordering::SeqCst)
-    })
-    .map_err(|e| match e {
-        registry::ImportError::HashMismatch => "HASH_MISMATCH",
-        registry::ImportError::Cancelled => "CANCELLED",
-        registry::ImportError::InvalidFormat => "INVALID_FORMAT",
-        _ => "UNAVAILABLE",
-    })
+}
+
+fn write_chunk(file: &mut impl Write, data: &[u8]) -> Result<(), &'static str> {
+    file.write_all(data)
+        .map_err(|e| registry::ImportError::from(e).code())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn failed_download_never_replaces_previous_copy() {
+        use std::{fs, io};
+        struct FullDisk(fs::File);
+        impl Write for FullDisk {
+            fn write(&mut self, data: &[u8]) -> io::Result<usize> {
+                if self.0.metadata()?.len() > 0 {
+                    return Err(io::Error::from_raw_os_error(libc::ENOSPC));
+                }
+                self.0.write(&data[..1])
+            }
+            fn flush(&mut self) -> io::Result<()> {
+                self.0.flush()
+            }
+        }
+        let dir = std::env::temp_dir().join(format!("oin-disk-{}", rand::random::<u64>()));
+        fs::create_dir(&dir).unwrap();
+        let original = dir.join(format!("{SHA256}.gguf"));
+        fs::write(&original, b"existing").unwrap();
+        {
+            let (_temporary, file) = registry::Temporary::create(&dir).unwrap();
+            assert_eq!(
+                write_chunk(&mut FullDisk(file), b"download"),
+                Err("DISK_FULL")
+            );
+        }
+        let (temporary, mut file) = registry::Temporary::create(&dir).unwrap();
+        write_chunk(&mut file, b"invalid").unwrap();
+        drop(file);
+        assert!(matches!(
+            temporary.verify(SHA256, || false),
+            Err(registry::ImportError::HashMismatch)
+        ));
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 1);
+        assert_eq!(fs::read(original).unwrap(), b"existing");
+        fs::remove_dir_all(dir).unwrap();
+    }
+
     #[test]
     fn redirect_policy_rejects_external_cleartext_and_credentials() {
         for url in [

@@ -35,6 +35,49 @@ fn main() {
     let api = Sharing::default();
     for line in std::io::stdin().lock().lines().map_while(Result::ok) {
         let result = match line.as_str() {
+            cmd if cmd.starts_with("bind ") => {
+                let port = cmd[5..].parse().unwrap();
+                let error = api
+                    .start(b.clone(), g, std::net::Ipv4Addr::LOCALHOST, port)
+                    .err();
+                json!({"error":error.map(|e|e.code),"listener":api.info()["enabled"],
+                       "sharing":b.snapshot()["api"]["enabled"]})
+            }
+            "begin" => {
+                match b.chat(
+                    g,
+                    "overlap".into(),
+                    SHA256,
+                    vec![Message {
+                        role: "user".into(),
+                        content:
+                            "Write a detailed story with twenty paragraphs about a lighthouse."
+                                .into(),
+                    }],
+                    2048,
+                ) {
+                    Err(e) => json!({"error":e.code}),
+                    Ok(()) => {
+                        let (done, v) = rx.recv_timeout(Duration::from_secs(60)).unwrap();
+                        json!({"started":!done && v["requestId"]=="overlap"})
+                    }
+                }
+            }
+            "isolated" => json!({"ok":matches!(rx.try_recv(), Err(mpsc::TryRecvError::Empty))}),
+            "closeDuringLocal" => {
+                let active = b.snapshot()["requestId"] == "overlap";
+                api.close(&b, g).unwrap();
+                let mut tokens = 0;
+                loop {
+                    let (done, v) = rx.recv_timeout(Duration::from_secs(60)).unwrap();
+                    assert_eq!(v["requestId"], "overlap");
+                    if done {
+                        break json!({"ok":active && tokens>0 && v["error"].is_null() &&
+                            b.snapshot()["api"]["enabled"]==false});
+                    }
+                    tokens += 1;
+                }
+            }
             "tls" => api.local_tls(b.clone(), g).unwrap(),
             "start" => api
                 .start(b.clone(), g, std::net::Ipv4Addr::LOCALHOST, 0)

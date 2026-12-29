@@ -1,3 +1,4 @@
+import { help, stopError, metricText, peakMemory } from "./settings.mjs";
 import {
   initial,
   snapshot,
@@ -41,12 +42,29 @@ function updateMode() {
     ? "Greedy decoding ignores Top-P, Top-K and seed."
     : "Higher values increase randomness.";
 }
+for (const [id, explanation] of Object.entries(help)) {
+  $(id).title = explanation;
+  $(id).setAttribute("aria-description", explanation);
+}
+function syncValidation() {
+  $("stops").setCustomValidity(stopError(sampling().stop));
+  $("maxTokens").setCustomValidity(
+    state.model?.status === "ready" &&
+      +$("maxTokens").value >= state.hardware.context
+      ? "Leave space for input tokens in the loaded context."
+      : "",
+  );
+}
+$("sampling").oninput = syncValidation;
+$("sampling").onsubmit = (e) => e.preventDefault();
 controls(defaults);
 $("backend").onchange = $("temperature").oninput = updateMode;
 $("reset").onclick = () => {
   controls(defaults);
+  describeLoad();
   $("stops").value = "";
   $("system").value = "";
+  syncValidation();
 };
 function loading() {
   const backend = $("backend").value;
@@ -127,16 +145,18 @@ for (const b of document.querySelectorAll("[data-page]"))
 function load(modelId) {
   if (!$("load").reportValidity()) return;
   const settings = loading();
+  const values = sampling();
+  const validValues = $("sampling").checkValidity();
   action(async () => {
     await call("model_load", { modelId, context: settings.context, settings });
     activeLoad = settings;
-    await save(modelId, settings, sampling());
     if (historyModel !== modelId) {
       history = [];
       draft = "";
       historyModel = modelId;
     }
     navigate("chat");
+    if (validValues) await save(modelId, settings, values);
   });
 }
 let historyModel = null,
@@ -155,6 +175,7 @@ async function save(modelId, settings, values) {
 async function restore(modelId) {
   const data = await call("model_preferences", { modelId });
   controls({ ...defaults, ...data?.settings, ...data?.sampling });
+  syncValidation();
 }
 $("load").onsubmit = (e) => {
   e.preventDefault();
@@ -175,16 +196,22 @@ function models(view) {
     node("small", "Revision " + catalog.revision),
     node("small", "SHA-256 " + catalog.sha256),
   );
-  if (state.download)
-    card.append(
-      node("p", state.download.percent + "% · " + state.download.status),
+  if (state.download) {
+    const progress = node(
+      "p",
+      state.download.percent + "% · " + state.download.status,
+    );
+    progress.id = "transferProgress";
+    const target = state.download.kind === "import" ? view : card;
+    target.append(
+      progress,
       button(
-        "Cancel download",
+        state.download.kind === "import" ? "Cancel import" : "Cancel download",
         () => action(() => call("download_cancel"), true),
         state.download.status === "cancelling",
       ),
     );
-  else if (!state.models.some((m) => m.id === catalog.sha256))
+  } else if (!state.models.some((m) => m.id === catalog.sha256))
     card.append(
       button(
         "Download",
@@ -267,23 +294,14 @@ function models(view) {
               acceptUnverified: true,
             });
         }),
-      pending,
+      pending || state.busy || !!state.download,
     ),
   );
-}
-function metricText(m) {
-  return [
-    m.tokensPerSecond != null ? m.tokensPerSecond.toFixed(1) + " tok/s" : null,
-    m.firstTokenMs != null ? "First content " + m.firstTokenMs + " ms" : null,
-    m.completionTokens != null ? m.completionTokens + " output tokens" : null,
-    m.finishReason,
-  ]
-    .filter(Boolean)
-    .join(" · ");
 }
 function send(retry = false) {
   if (current || pending || state.busy || state.model?.status !== "ready")
     return;
+  syncValidation();
   if (!$("sampling").checkValidity()) {
     $("sampling").querySelector("details").open = true;
     $("sampling").reportValidity();
@@ -305,6 +323,7 @@ function send(retry = false) {
   const turn = {
     id,
     base,
+    retry,
     user,
     text: "",
     seq: 0,
@@ -313,8 +332,10 @@ function send(retry = false) {
     hardware: { ...state.hardware },
   };
   current = turn;
-  draft = "";
-  $("composerText").value = "";
+  if (!retry) {
+    draft = "";
+    $("composerText").value = "";
+  }
   action(async () => {
     try {
       await call("chat_start", {
@@ -327,7 +348,7 @@ function send(retry = false) {
     } catch (e) {
       if (current === turn) {
         current = null;
-        draft = content;
+        if (!retry && !draft) draft = content;
         if ($("composerText")) $("composerText").value = draft;
       }
       throw e;
@@ -371,6 +392,7 @@ function chat(view) {
   box.id = "composer";
   const field = node("textarea");
   field.id = "composerText";
+  field.setAttribute("aria-label", "Local message");
   field.placeholder = "Message your local model…";
   field.value = draft;
   field.oninput = () => (draft = field.value);
@@ -403,8 +425,14 @@ function api(view) {
   );
   if (sharing) {
     view.append(
-      node("h3", "Listening"),
+      node(
+        "h3",
+        sharing.certificate
+          ? "Private network · HTTPS"
+          : "This Mac only · HTTP",
+      ),
       node("code", sharing.endpoint),
+      node("small", "Shared model · " + (state.model?.id ?? "unavailable")),
       node("p", "GET /v1/models · POST /v1/chat/completions"),
     );
     if (sharing.token) {
@@ -511,14 +539,27 @@ function compare(view) {
           (r.hardware.gpuLayers ?? "—") +
           " GPU layers",
       ),
+      node("small", peakMemory(r.metrics.peakMemoryBytes)),
+      node("small", "Model · " + r.modelId),
       node(
         "small",
-        "Peak memory " +
-          (r.metrics.peakMemoryBytes
-            ? (r.metrics.peakMemoryBytes / 2 ** 20).toFixed(0) + " MiB"
-            : "unavailable"),
+        "Output cap " +
+          r.options.maxTokens +
+          " · Temperature " +
+          r.options.temperature +
+          (r.options.temperature === 0
+            ? " · Greedy"
+            : " · Top-P " +
+              r.options.topP +
+              " · Top-K " +
+              r.options.topK +
+              " · Seed " +
+              r.options.seed) +
+          " · Repeat penalty " +
+          r.options.repeatPenalty +
+          " · Stop sequences " +
+          r.options.stop.length,
       ),
-      node("code", JSON.stringify(r.options)),
       node("p", r.text),
     );
     view.append(card);
@@ -533,12 +574,26 @@ function render() {
   $("status").textContent =
     (h.backend || "Idle") + "　·　" + (sharing ? "API on" : "API off");
   $("activity").textContent = state.busy
-    ? current
+    ? state.source === "local"
       ? "Generating locally"
       : "API request active"
     : "";
   $("stop").hidden = !state.busy;
   $("apply").disabled = !m || state.busy || pending || !!sharing;
+  describeLoad();
+  for (const b of document.querySelectorAll("[data-page]"))
+    b.classList.toggle("current", b.dataset.page === page);
+  const view = $("view");
+  const saved = captureControls(view).filter((c) =>
+    ["address", "port", "composerText"].includes(c.id),
+  );
+  view.replaceChildren();
+  ({ models, chat, api, compare })[page](view);
+  restoreControls(view, saved);
+}
+function describeLoad() {
+  const h = state.hardware,
+    m = state.model;
   $("active").textContent = sharing
     ? "Stop sharing before reloading."
     : m?.status === "ready"
@@ -554,22 +609,52 @@ function render() {
         state.metrics.loadMs +
         " ms"
       : "Changes take effect when loading.";
-  for (const b of document.querySelectorAll("[data-page]"))
-    b.classList.toggle("current", b.dataset.page === page);
-  const view = $("view");
-  const saved = captureControls(view).filter((c) =>
-    ["address", "port", "composerText"].includes(c.id),
-  );
-  view.replaceChildren();
-  ({ models, chat, api, compare })[page](view);
-  restoreControls(view, saved);
+  if (m?.status === "ready" && !sharing) {
+    $("active").textContent +=
+      " · " + peakMemory(state.metrics.peakMemoryBytes);
+  }
+  if (m?.status === "ready" && h.requested) {
+    const edited = Object.entries(loading()).some(
+      ([key, value]) => value !== h.requested[key],
+    );
+    if (edited) $("active").textContent += " · Unapplied changes";
+  }
 }
+$("load").oninput = describeLoad;
 $("stop").onclick = () =>
   action(() => call("chat_cancel", { requestId: state.requestId }), true);
 async function start() {
   const listen = (name, fn) => bridge.event.listen(name, (e) => fn(e.payload));
   await listen("client:state", (v) => {
+    const previous = state;
     state = snapshot(state, v);
+    if (previous === state) return;
+    if (
+      previous.generation !== null &&
+      state.generation !== previous.generation
+    ) {
+      current = sharing = historyModel = activeLoad = null;
+      history = [];
+      runs = [];
+      draft = "";
+      $("system").value = "";
+      $("stops").value = "";
+      $("view").replaceChildren();
+    }
+    if (
+      $("transferProgress") &&
+      state.download &&
+      previous.download &&
+      previous.download.status === state.download.status &&
+      previous.download.percent !== state.download.percent &&
+      previous.busy === state.busy &&
+      previous.model?.status === state.model?.status &&
+      previous.models.length === state.models.length
+    ) {
+      $("transferProgress").textContent =
+        state.download.percent + "% · " + state.download.status;
+      return;
+    }
     render();
   });
   await listen("chat:token", (v) => {
@@ -594,11 +679,16 @@ async function start() {
     const t = current;
     current = null;
     if (v.error || v.finishReason === "cancelled") {
-      draft = t.user.content;
+      if (!t.retry && !draft) draft = t.user.content;
       if ($("composerText")) $("composerText").value = draft;
       if (v.error && v.error !== "CANCELLED") fail({ code: v.error });
     } else {
-      const metrics = { ...state.metrics, ...v };
+      const metrics = {
+        ...(v.metrics || state.metrics),
+        finishReason: v.finishReason,
+        promptTokens: v.promptTokens,
+        completionTokens: v.completionTokens,
+      };
       history = [
         ...t.base,
         t.user,
@@ -610,7 +700,7 @@ async function start() {
     render();
   });
   await refresh();
-  if (state.models.length === 1) await restore(state.models[0].id);
+  if (state.models.length === 1) await restore(state.models[0].id).catch(fail);
   const info = await call("api_probe");
   if (info.enabled) sharing = info;
   render();

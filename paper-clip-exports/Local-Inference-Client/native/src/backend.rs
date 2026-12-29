@@ -53,6 +53,7 @@ struct State {
     context: u32,
     download: Option<Arc<AtomicBool>>,
     download_percent: u64,
+    importing: bool,
     hardware: Value,
 }
 #[derive(Clone)]
@@ -105,6 +106,7 @@ impl Backend {
                 context: 2048,
                 download: None,
                 download_percent: 0,
+                importing: false,
                 hardware: json!({"maxContext":MAX_CONTEXT}),
             })),
             directory,
@@ -122,7 +124,7 @@ impl Backend {
         json!({"generation":s.session.generation(),"revision":s.session.revision(),
           "model":s.model,"models":s.models.keys().map(|id|json!({"id":id,"name":model_name(id),"status":"registered"})).collect::<Vec<_>>(),
           "catalog":crate::acquisition::catalog(),"hardware":s.hardware,
-          "api":{"enabled":s.sharing},"source":s.session.active().map(|_|if s.remote {"remote"} else {"local"}),"download":s.download.as_ref().map(|flag|json!({"status":if flag.load(Ordering::SeqCst){"cancelling"}else{"downloading"},"percent":s.download_percent})),"metrics":s.metrics,"busy":s.session.active().is_some(),
+          "api":{"enabled":s.sharing},"source":s.session.active().map(|_|if s.remote {"remote"} else {"local"}),"download":s.download.as_ref().map(|flag|json!({"kind":if s.importing {"import"}else{"download"},"status":if flag.load(Ordering::SeqCst){"cancelling"}else if s.importing {"importing"}else{"downloading"},"percent":s.download_percent})),"metrics":s.metrics,"busy":s.session.active().is_some(),
           "requestId":s.session.active().map(|t|&t.request_id)})
     }
     fn publish(&self, s: &State) {
@@ -137,6 +139,15 @@ impl Backend {
     pub fn estimate(&self, expected: u64, id: &str, context: u32) -> Result<()> {
         let mut s = self.state.lock().unwrap();
         Self::check(&s, expected)?;
+        if s.loading || s.session.active().is_some() {
+            return Err(failure("BUSY"));
+        }
+        Self::estimate_locked(&mut s, id, context)?;
+        s.session.touch();
+        self.publish(&s);
+        Ok(())
+    }
+    fn estimate_locked(s: &mut State, id: &str, context: u32) -> Result<()> {
         let path = s.models.get(id).ok_or(failure("UNAVAILABLE"))?;
         if !(128..=MAX_CONTEXT).contains(&context) {
             return Err(failure("OUT_OF_MEMORY"));
@@ -150,8 +161,6 @@ impl Backend {
             .saturating_add(512 * 1024 * 1024);
         s.hardware["availableMemory"] = json!(crate::capacity::available_bytes());
         s.hardware["estimatedMemory"] = json!(estimate);
-        s.session.touch();
-        self.publish(&s);
         Ok(())
     }
     pub fn download(&self, expected: u64, id: &str) -> Result<()> {
@@ -165,6 +174,7 @@ impl Backend {
                 return Err(failure("BUSY"));
             }
             let flag = Arc::new(AtomicBool::new(false));
+            s.importing = false;
             s.download = Some(flag.clone());
             s.download_percent = 0;
             s.session.touch();
@@ -196,7 +206,7 @@ impl Backend {
                     .map(|path| {
                         s.models.insert(id, path);
                     })
-                    .map_err(|_| failure("UNAVAILABLE"))
+                    .map_err(|e| failure(e.code()))
             }
             Err("CANCELLED") => Ok(()),
             Err(code) => Err(failure(code)),
@@ -222,44 +232,72 @@ impl Backend {
         Self::check(&s, expected)?;
         s.nonce += 1;
         let id = format!("selection-{}-{}", expected, s.nonce);
+        s.selections.clear();
         s.selections.insert(id.clone(), path);
         Ok(json!({"selectionId":id,"trustedDigest":false}))
     }
     pub fn import(&self, expected: u64, selection: &str, consent: bool) -> Result<()> {
-        let source = {
-            let s = self.state.lock().unwrap();
+        let (source, cancel) = {
+            let mut s = self.state.lock().unwrap();
             Self::check(&s, expected)?;
-            s.selections
+            if s.download.is_some() || s.loading || s.session.active().is_some() {
+                return Err(failure("BUSY"));
+            }
+            let source = s
+                .selections
                 .get(selection)
                 .cloned()
-                .ok_or(failure("UNAVAILABLE"))?
+                .ok_or(failure("UNAVAILABLE"))?;
+            if !consent {
+                return Err(failure("PERMISSION_DENIED"));
+            }
+            let flag = Arc::new(AtomicBool::new(false));
+            s.importing = true;
+            s.download = Some(flag.clone());
+            s.download_percent = 0;
+            s.session.touch();
+            self.publish(&s);
+            (source, flag)
         };
-        let staged = registry::stage(&source, &self.directory, None, consent, || {
-            self.check_generation(expected).is_err()
-        });
+        let staged = registry::stage_with_progress(
+            &source,
+            &self.directory,
+            None,
+            consent,
+            || cancel.load(Ordering::SeqCst),
+            |percent| {
+                let mut s = self.state.lock().unwrap();
+                if Self::check(&s, expected).is_ok()
+                    && !cancel.load(Ordering::SeqCst)
+                    && s.download_percent != percent
+                {
+                    s.download_percent = percent;
+                    s.session.touch();
+                    self.publish(&s);
+                }
+            },
+        );
         let mut s = self.state.lock().unwrap();
         Self::check(&s, expected)?;
-        if s.loading || s.session.active().is_some() {
-            return Err(failure("BUSY"));
-        }
-        let staged = staged.map_err(|e| match e {
-            registry::ImportError::ConsentRequired => failure("PERMISSION_DENIED"),
-            registry::ImportError::InvalidFormat => failure("INVALID_FORMAT"),
-            registry::ImportError::HashMismatch => failure("HASH_MISMATCH"),
-            _ => failure("UNAVAILABLE"),
-        })?;
-        let id = staged.sha256.clone();
-        let path = staged
-            .commit(&self.directory)
-            .map_err(|_| failure("UNAVAILABLE"))?;
-        s.models.insert(id, path);
+        // Import only changes the registry. It must not change the running model or its ticket.
+        let result = if cancel.load(Ordering::SeqCst) {
+            Ok(())
+        } else {
+            staged
+                .and_then(|file| {
+                    let id = file.sha256.clone();
+                    let path = file.commit(&self.directory)?;
+                    s.models.insert(id, path);
+                    Ok(())
+                })
+                .map_err(|e| failure(e.code()))
+        };
+        s.download = None;
+        s.importing = false;
         s.selections.remove(selection);
-        let ready = s.engine.is_some();
-        s.session
-            .set_ready(expected, ready)
-            .map_err(|_| failure("BUSY"))?;
+        s.session.touch();
         self.publish(&s);
-        Ok(())
+        result
     }
     pub fn load(&self, expected: u64, id: &str, context: u32) -> Result<()> {
         self.load_configured(
@@ -286,13 +324,13 @@ impl Backend {
         self.check_generation(expected)?;
         settings.validate().map_err(|e| failure(e.code()))?;
         let context = settings.context;
-        self.estimate(expected, id, context)?;
         let (path, digest) = {
             let mut s = self.state.lock().unwrap();
             Self::check(&s, expected)?;
             if s.sharing || s.loading || s.session.active().is_some() {
                 return Err(failure("BUSY"));
             }
+            Self::estimate_locked(&mut s, id, context)?;
             // Free/inactive memory alone undercounts reclaimable pages on macOS.
             // Reject impossible allocations, leave transient pressure to the OS.
             if crate::capacity::physical_bytes()
@@ -324,9 +362,8 @@ impl Backend {
             })
             .map_err(|e| {
                 failure(match e {
-                    registry::ImportError::HashMismatch => "HASH_MISMATCH",
                     registry::ImportError::Cancelled => "STALE_SESSION",
-                    _ => "UNAVAILABLE",
+                    _ => e.code(),
                 })
             })?;
             Engine::load_with(&self.helper, file, expected, &settings)
@@ -341,10 +378,11 @@ impl Backend {
                 for (key, value) in loaded.as_object().unwrap() {
                     s.hardware[key] = value.clone();
                 }
+                let peak = engine.peak_memory_bytes;
                 s.engine = Some(engine);
                 s.context = context;
                 s.model.as_mut().unwrap().status = "ready";
-                s.metrics = json!({"loadMs":start.elapsed().as_millis()});
+                s.metrics = json!({"loadMs":start.elapsed().as_millis(),"peakMemoryBytes":peak});
                 s.session
                     .set_ready(expected, true)
                     .map_err(|_| failure("BUSY"))?;
@@ -557,6 +595,7 @@ impl Backend {
                         code: "CONTEXT_LIMIT" | "INVALID_SETTINGS"
                     })
             );
+            let peak = engine.peak_memory_bytes;
             if recoverable {
                 s.engine = Some(engine);
             } else {
@@ -580,7 +619,7 @@ impl Backend {
                 (count > 1 && b > a).then(|| (count - 1) as f64 / (b - a).as_secs_f64())
             });
             s.metrics = json!({
-                "loadMs":s.metrics["loadMs"],"firstTokenMs":first_content.map(|v|v.as_millis()),
+                "peakMemoryBytes":peak,"loadMs":s.metrics["loadMs"],"firstTokenMs":first_content.map(|v|v.as_millis()),
                 "tokensPerSecond":speed,"durationMs":start.elapsed().as_millis(),
                 "promptTokens":prompt_tokens,"completionTokens":count,"finishReason":finish,
                 "source":if s.remote {"remote"} else {"local"},"backend":s.hardware["backend"],
@@ -595,7 +634,7 @@ impl Backend {
             backend.publish(&s);
             emit(
                 "chat:done",
-                json!({"generation":expected,"requestId":ticket.request_id,"finishReason":finish,"error":error,"promptTokens":prompt_tokens,"completionTokens":count}),
+                json!({"generation":expected,"requestId":ticket.request_id,"finishReason":finish,"error":error,"metrics":s.metrics,"promptTokens":prompt_tokens,"completionTokens":count}),
             );
             backend.idle.notify_all();
         });

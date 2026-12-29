@@ -126,10 +126,13 @@ def normal_stream(node, model):
     pass_case("SSE content, finish reason and one terminal [DONE]")
 
 
-def web_consumer(endpoint, token):
+def web_consumer(endpoint, token, ca_file=None):
     script = Path(__file__).with_name("consumer.py")
     env = {**os.environ, "OIN_API_TOKEN": token}
-    with child([sys.executable, str(script), "--endpoint", endpoint], env=env) as app:
+    args = [sys.executable, str(script), "--endpoint", endpoint]
+    if ca_file:
+        args.extend(["--ca-file", ca_file])
+    with child(args, env=env) as app:
         port = read_record(app)["port"]
         connection = http.client.HTTPConnection("127.0.0.1", port, timeout=90)
         try:
@@ -227,6 +230,20 @@ def assert_port_closed(endpoint):
     raise AssertionError("listener still accepts connections after stop")
 
 
+def overlap(driver, endpoint, node, model):
+    with long_stream(node, model) as response:
+        events = sse(response)
+        first_content(events)
+        require(command(driver, "begin").get("error") == "BUSY", "local bypassed busy slot")
+        require(list(events)[-1] == "[DONE]", "local attempt interrupted remote stream")
+    require(command(driver, "isolated")["ok"], "remote output reached the local event channel")
+    require(command(driver, "begin").get("started"), "local generation did not start")
+    json_request(node, CHAT, payload(model), status=429)
+    require(command(driver, "closeDuringLocal")["ok"], "local generation lost on API stop")
+    assert_port_closed(endpoint)
+    pass_case("local and remote contention both ways, event isolation, local chat survives stop")
+
+
 def lifecycle(driver, endpoint, token, node, model):
     with long_stream(node, model) as response:
         events = sse(response)
@@ -280,11 +297,22 @@ def main():
         disconnect(node, model)
         return
     with child([args.driver]) as driver:
+        with socket.socket() as occupied:
+            occupied.bind(("127.0.0.1", 0))
+            occupied.listen()
+            result = command(driver, f"bind {occupied.getsockname()[1]}")
+            require(result == {"error": "BIND_FAILED", "listener": False, "sharing": False},
+                    "port conflict did not leave sharing disabled")
         opened = command(driver, "start")
+        pass_case("occupied port fails closed and sharing can retry")
         endpoint, token = opened["endpoint"], opened["token"]
         node, model = contract(endpoint, token)
         disconnect(node, model)
-        lifecycle(driver, endpoint, token, node, model)
+        overlap(driver, endpoint, node, model)
+        fresh = command(driver, "start")
+        check_loopback(fresh["endpoint"])
+        lifecycle(driver, fresh["endpoint"], fresh["token"],
+                  Node(fresh["endpoint"], fresh["token"]), model)
         driver.stdin.write("quit\n")
         driver.stdin.flush()
         require(driver.wait(timeout=15) == 0, "driver did not exit cleanly")

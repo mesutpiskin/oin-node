@@ -34,3 +34,30 @@ curl -fsS http://127.0.0.1:8000/ask \
 ```
 
 The web server listens on its device's loopback interface, lists the provider's active model, sends the request to OIN and returns the answer text. For an authorized pilot on a second device, the consumer also supports verified HTTPS endpoints with an optional `--ca-file` for a private certificate authority. A same-Mac run leaves physical two-device network and installation acceptance open.
+
+## Private HTTPS acceptance on a second device
+
+Use two devices on one authorized private network. On the provider, load Qwen with a 2048-token context and start sharing on the intended private IPv4 interface. Transfer this session's certificate PEM and token to the second device through a trusted channel. Save the PEM outside the repository. Copy the Python files from this directory to the second device and run the following command there with the displayed host and port.
+
+```sh
+python3 check_private.py --endpoint https://192.168.1.10:8080 --ca-file session.pem
+```
+
+Enter the bearer token at the hidden prompt. The check verifies the certificate and IP address, expects HTTP 401 without credentials, lists the model, checks JSON and SSE, and asks a separate loopback-only web server for an answer. When prompted, stop sharing on the provider and press Enter on the second device. Only a refused TCP connection passes the final check. A timeout is inconclusive. Confirm that a fresh local chat still works on the provider. Record the two device types and pass/fail results without credentials, endpoint or prompt content.
+
+The automated equivalent runs on one Mac with `python3 qa/check_tls.py "$src/native/target/debug/examples/pilot"`. It additionally verifies that a previous session's certificate fails after restart. The HTTP driver tests occupied ports, both directions of local and remote contention, isolation of remote output from local chat events, and completion of active local generation while sharing shuts down.
+
+## Desktop and offline regressions
+
+Run from the repository root with Node 24. The simulated desktop tests use the production HTML and JavaScript with an in-memory IPC adapter. They never bind a port.
+
+```sh
+npm ci --prefix qa/desktop --ignore-scripts
+node --test paper-clip-exports/Local-Inference-Client/ui/*.test.mjs qa/desktop/*.test.mjs
+```
+
+With the absolute model and helper paths set as above, run the offline checks. The excluded test starts a real Hugging Face download and cancels it at one percent.
+
+```sh
+cargo test --locked --manifest-path paper-clip-exports/Local-Inference-Client/native/Cargo.toml --test model_management -- --ignored --skip cancel_in_progress_publisher_download --test-threads=1
+```

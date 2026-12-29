@@ -1,9 +1,10 @@
 //! Native session authority and opt-in HTTP sharing.
-pub mod api;
 pub mod acquisition;
+pub mod api;
 #[cfg(unix)]
 pub mod backend;
 pub mod capacity;
 pub mod engine;
+pub mod preferences;
 pub mod registry;
 pub mod session;

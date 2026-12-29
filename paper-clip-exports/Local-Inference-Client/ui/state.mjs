@@ -55,6 +55,14 @@ export function token(state, e) {
 export const recovery = (code) =>
   ({
     BUSY: "A generation is running. Stop it or wait for it to finish.",
+    PREFERENCES_IO:
+      "Check storage permissions and retry saving the model settings.",
+    DISK_FULL:
+      "Free space on the model volume and retry. Existing copies are preserved.",
+    PERMISSION_DENIED:
+      "Check file permissions and confirm the import of a trusted GGUF.",
+    INVALID_MESSAGES: "Enter a nonempty message without reserved <| markers.",
+    TIMEOUT: "The engine did not respond. Reload the model and retry.",
     INVALID_SETTINGS: "Check the settings and stop sequences.",
     CONTEXT_LIMIT:
       "Shorten the conversation, reduce output tokens or increase context.",

@@ -6,6 +6,18 @@ The roadmap retains local chat, Metal, direct API access and a two-device pilot 
 
 **End-to-end outcome.** Choose a model and settings on the Mac, try it locally, authorize a web server on another device, receive a real answer, turn access off and continue local use.
 
+## Milestone 2 · Pilot priorities
+
+[GitHub milestone](https://github.com/mesutpiskin/oin-node/milestone/1) · Ordered by risk to pilot users. Model management remains the core of M2. The milestone also pulls forward reliability and measurement work from subsequent stages that already have working implementations.
+
+1. [Protect model files](https://github.com/mesutpiskin/oin-node/issues/1). Prevent loss of an existing copy or original during download, import, cancellation and removal. Reopen a verified model without a network.
+2. [Isolate local and shared inference](https://github.com/mesutpiskin/oin-node/issues/2). Verify port conflicts, concurrent requests in both directions, event isolation and local generation across shutdown.
+3. [Make experiments reproducible](https://github.com/mesutpiskin/oin-node/issues/3). Preserve validated settings, distinguish unapplied edits and measure helper peak resident memory. Test chat retries and rejected requests.
+4. [Accept the two-device pilot](https://github.com/mesutpiskin/oin-node/issues/4). Requires an authorized second device, a clean installation, private HTTPS and the owner's walkthrough. Follow the [consumer instructions](qa/README.md).
+5. [Finish privacy and accessibility checks](https://github.com/mesutpiskin/oin-node/issues/5). These remain required for pilot acceptance. Include sleep and wake, unexpected traffic, synthetic data scans, keyboard and zoom tests.
+
+After pilot acceptance, the recommended order for optional features is F22 model discovery, F23 loading controls and presets, F24 advanced sampling, F21 Anthropic Messages, then F25 queues. These remain proposals. Device dashboards and new visual layouts need design review. Central services and billing stay outside the MVP.
+
 ## Delivery sequence
 
 | Stage | Dependency | Scope | Evidence to proceed |

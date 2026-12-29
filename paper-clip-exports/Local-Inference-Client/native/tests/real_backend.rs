@@ -20,6 +20,8 @@ fn local_chat_then_cancel_has_no_late_events_and_api_stays_closed() {
         dir.join(format!("{id}.gguf")),
     )
     .unwrap();
+    let damaged = "0".repeat(64);
+    std::fs::write(dir.join(format!("{damaged}.gguf")), b"GGUF damaged").unwrap();
     let events = Arc::new(Mutex::new(Vec::<String>::new()));
     let captured = events.clone();
     let (tx, rx) = mpsc::channel();
@@ -42,7 +44,17 @@ fn local_chat_then_cancel_has_no_late_events_and_api_stays_closed() {
         }),
     );
     let generation = backend.snapshot()["generation"].as_u64().unwrap();
+    assert_eq!(
+        backend.load(generation, &damaged, 2048).unwrap_err().code,
+        "HASH_MISMATCH"
+    );
+    assert_eq!(backend.snapshot()["model"]["status"], "error");
+    assert!(backend.snapshot()["metrics"]["peakMemoryBytes"].is_null());
     backend.load(generation, id, 2048).unwrap();
+    let load_peak = backend.snapshot()["metrics"]["peakMemoryBytes"]
+        .as_u64()
+        .unwrap();
+    assert!(load_peak > 0);
     backend
         .chat(
             generation,
@@ -88,6 +100,10 @@ fn local_chat_then_cancel_has_no_late_events_and_api_stays_closed() {
     assert!(answer["error"].is_null());
     assert!(answer["promptTokens"].as_u64().unwrap() > 0);
     assert!(answer["completionTokens"].as_u64().unwrap() > 0);
+    let peak = answer["metrics"]["peakMemoryBytes"].as_u64().unwrap();
+    assert!(peak >= load_peak);
+    assert_eq!(answer["metrics"], backend.snapshot()["metrics"]);
+    println!("CPU helper peak RSS bytes at load {load_peak}, after generation {peak}");
     backend.set_sharing(generation, true).unwrap();
     assert_eq!(backend.unload(generation).unwrap_err().code, "BUSY");
     assert_eq!(backend.load(generation, id, 2048).unwrap_err().code, "BUSY");
@@ -95,6 +111,31 @@ fn local_chat_then_cancel_has_no_late_events_and_api_stays_closed() {
     backend.unload(generation).unwrap();
     assert!(backend.snapshot()["hardware"]["backend"].is_null());
     assert!(backend.snapshot()["metrics"]["loadMs"].is_null());
+    assert!(backend.snapshot()["metrics"]["peakMemoryBytes"].is_null());
+    backend
+        .load_configured(
+            generation,
+            id,
+            local_inference_core::engine::LoadSettings {
+                backend: "Metal".into(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    assert_eq!(backend.snapshot()["hardware"]["backend"], "Metal");
+    let load_peak = backend.snapshot()["metrics"]["peakMemoryBytes"]
+        .as_u64()
+        .unwrap();
+    assert!(load_peak > 0);
+    ask("metal", "What is two plus two?".into());
+    let answer = done();
+    assert!(answer["error"].is_null());
+    assert!(answer["completionTokens"].as_u64().unwrap() > 0);
+    let peak = answer["metrics"]["peakMemoryBytes"].as_u64().unwrap();
+    assert!(peak >= load_peak);
+    println!("Metal helper peak RSS bytes at load {load_peak}, after generation {peak}");
+    backend.unload(generation).unwrap();
+    assert!(backend.snapshot()["metrics"]["peakMemoryBytes"].is_null());
     backend.shutdown();
     std::fs::remove_dir_all(dir).unwrap();
 }

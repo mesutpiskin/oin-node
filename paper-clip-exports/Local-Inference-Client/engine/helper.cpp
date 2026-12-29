@@ -7,6 +7,7 @@
 #include <string>
 #include <vector>
 #include <sys/socket.h>
+#include <sys/resource.h>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -24,9 +25,24 @@ static bool receive(frame &f) {
     f.op=read32(h+4); f.generation=read64(h+8); f.request=read64(h+16); f.sequence=read32(h+24); f.size=read32(h+28);
     return f.size<=limit && fread(f.data,1,f.size,stdin)==f.size;
 }
-static bool send(const frame &f,uint32_t op,uint32_t sequence,const char *data,uint32_t size) {
+static bool send_frame(const frame &f,uint32_t op,uint32_t sequence,const char *data,uint32_t size) {
     unsigned char h[32];write32(h,1);write32(h+4,op);write64(h+8,f.generation);write64(h+16,f.request);write32(h+24,sequence);write32(h+28,size);
     return fwrite(h,1,32,stdout)==32 && fwrite(data,1,size,stdout)==size && fflush(stdout)==0;
+}
+static bool send(const frame &f,uint32_t op,uint32_t sequence,const char *data,uint32_t size) {
+#ifdef __APPLE__
+    // Darwin reports ru_maxrss in bytes. This is the helper lifetime peak,
+    // including resident mappings. Do not add Metal allocations on top.
+    if (op == 2 || op == 5 || op == 6) {
+        struct rusage usage{};
+        if (getrusage(RUSAGE_SELF, &usage) == 0 && usage.ru_maxrss > 0) {
+            unsigned char peak[8];
+            write64(peak, usage.ru_maxrss);
+            if (!send_frame(f, 7, sequence, reinterpret_cast<char *>(peak), sizeof(peak))) return false;
+        }
+    }
+#endif
+    return send_frame(f, op, sequence, data, size);
 }
 // Only consume the pinned runtime's layer allocation report. Never relay logs.
 static unsigned offloaded = 0;

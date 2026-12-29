@@ -188,31 +188,23 @@ fn model_preferences(
     sampling: Option<Sampling>,
 ) -> Reply<Value> {
     backend.check_generation(expected_generation)?;
-    if model_id.len() != 64 || !model_id.bytes().all(|b| b.is_ascii_hexdigit()) {
-        return Err(unavailable());
-    }
+    use local_inference_core::preferences::{access, Preferences};
     let dir = app
         .path()
         .app_data_dir()
         .map_err(|_| unavailable())?
         .join("preferences");
-    let path = dir.join(format!("{model_id}.json"));
-    if let (Some(settings), Some(mut sampling)) = (settings, sampling) {
-        settings.validate().map_err(|_| unavailable())?;
-        sampling.stop.clear();
-        sampling.validate().map_err(|_| unavailable())?;
-        std::fs::create_dir_all(&dir).map_err(|_| unavailable())?;
-        let data = serde_json::json!({"settings":settings,"sampling":sampling});
-        let temp = path.with_extension("new");
-        std::fs::write(&temp, data.to_string())
-            .and_then(|_| std::fs::rename(temp, path))
-            .map_err(|_| unavailable())?;
-        return Ok(data);
-    }
-    Ok(std::fs::read(path)
-        .ok()
-        .and_then(|b| serde_json::from_slice(&b).ok())
-        .unwrap_or_default())
+    let update = match (settings, sampling) {
+        (Some(settings), Some(sampling)) => Some(Preferences { settings, sampling }),
+        (None, None) => None,
+        _ => {
+            return Err(Failure {
+                code: "INVALID_SETTINGS",
+            })
+        }
+    };
+    let result = access(&dir, &model_id, update).map_err(|code| Failure { code })?;
+    serde_json::to_value(result).map_err(|_| unavailable())
 }
 fn main() {
     let app = tauri::Builder::default()

@@ -174,6 +174,7 @@ impl Frame {
 pub struct Engine {
     child: Arc<Mutex<Child>>,
     pub loaded: Loaded,
+    pub peak_memory_bytes: Option<u64>,
     input: ChildStdin,
     output: Receiver<Result<Frame, EngineError>>,
     generation: u64,
@@ -302,6 +303,7 @@ impl Engine {
         });
         let mut engine = Self {
             child: Arc::new(Mutex::new(child)),
+            peak_memory_bytes: None,
             loaded: Loaded {
                 backend: String::new(),
                 device: String::new(),
@@ -403,6 +405,31 @@ impl Engine {
         .write(&mut self.input)
     }
     pub fn next(&mut self, timeout: Duration) -> Result<Frame, EngineError> {
+        let start = std::time::Instant::now();
+        let report = self.receive(timeout)?;
+        if report.op != 7 {
+            return Ok(report);
+        }
+        // One optional peak RSS report immediately precedes a terminal frame.
+        let bytes = u64::from_le_bytes(
+            report
+                .payload
+                .try_into()
+                .map_err(|_| EngineError::InvalidFrame)?,
+        );
+        let terminal = self.receive(timeout.saturating_sub(start.elapsed()))?;
+        if !matches!(terminal.op, 2 | 5 | 6)
+            || report.request != terminal.request
+            || report.sequence != terminal.sequence
+            || bytes == 0
+            || self.peak_memory_bytes.is_some_and(|old| bytes < old)
+        {
+            return Err(EngineError::InvalidFrame);
+        }
+        self.peak_memory_bytes = Some(bytes);
+        Ok(terminal)
+    }
+    fn receive(&mut self, timeout: Duration) -> Result<Frame, EngineError> {
         if self.terminated.load(Ordering::SeqCst) {
             return Err(EngineError::Crashed);
         }

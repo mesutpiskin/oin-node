@@ -22,4 +22,13 @@ The real_engine comparison used Qwen2.5 1.5B Instruct Q4_K_M, context 2048, four
 | First token, ms | 148 (142–154) | 69 (65–70) |
 | Tokens/s | 35.12 (33.32–36.30) | 37.99 (37.60–38.45) |
 
-Ten cancel, reuse and teardown cycles checked for a missing child PID after exit. A separate test verified a 5-layer configuration. Keep single-device timings separate from installation and network acceptance. Pending decisions D5–D7 currently use window-close shutdown, one active request without a queue, and a single available test Mac. Peak memory, comprehensive privacy and sleep recovery testing, and full accessibility acceptance remain open.
+Ten cancel, reuse and teardown cycles checked for a missing child PID after exit. A separate test verified a 5-layer configuration. Keep single-device timings separate from installation and network acceptance. Pending decisions D5–D7 currently use window-close shutdown, one active request without a queue, and a single available test Mac. At this baseline, peak memory, comprehensive privacy and sleep recovery testing, and full accessibility acceptance remained open.
+
+## Milestone 2 · 2026-12-29
+
+[Priorities and acceptance gates](ROADMAP.md#milestone-2--pilot-priorities) · [GitHub tracker](https://github.com/mesutpiskin/oin-node/milestone/1)
+
+- F02–F05. The real publisher download and cancellation were exercised. A real local import was cancelled during copying. The offline test reopened a fresh backend, loaded the managed Qwen copy, blocked removal while loaded, unloaded it and verified that removal preserved the original digest. The disk-full test injects a partial write followed by ENOSPC. No volume was filled.
+- F07–F12. The helper reports macOS lifetime peak RSS after load and generation. It resets with the helper. It excludes the desktop process and cannot isolate GPU memory or per-request memory. CPU and Metal returned nonzero values. Compare runs now includes both token counts and elapsed time. The simulated desktop suite covers interrupted transfers, settings restore, two turns, retry and rejected drafts. A DOM simulation does not establish WebView accessibility.
+- F13–F18. The Python harness verified occupied ports, simultaneous local and remote requests, event isolation and local generation through sharing shutdown. The private device check uses the same verified JSON, SSE and web server sequence as the local TLS test.
+- F16, F19 and F20 remain open for a physical second device, clean installation, network/privacy observations, sleep and accessibility checks, and owner acceptance. No external listener was enabled for automated tests.

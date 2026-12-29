@@ -43,7 +43,8 @@ jobs:
             "$GITHUB_SHA" "$(sw_vers -productVersion)" "$(rustc --version)" "$(node --version)" > "$report"
 
           printf '\nFrontend tests\n' >> "$report"
-          node --test --test-reporter=tap ui/*.test.mjs | tee "$RUNNER_TEMP/oin-ui-tests"
+          npm ci --prefix ../../qa/desktop --ignore-scripts --no-fund --no-audit
+          node --test --test-reporter=tap ui/*.test.mjs ../../qa/desktop/*.test.mjs | tee "$RUNNER_TEMP/oin-ui-tests"
           awk '/^# (tests|pass|fail|skipped) /' "$RUNNER_TEMP/oin-ui-tests" >> "$report"
 
           for crate in native secure; do
@@ -83,6 +84,10 @@ jobs:
 
           cargo build --locked --manifest-path native/Cargo.toml --example pilot
           export TMPDIR="$smoke_dir" OIN_DEVICE=CPU
+          cargo test --locked --manifest-path native/Cargo.toml --test model_management -- \
+            --ignored --skip cancel_in_progress_publisher_download --test-threads=1 | tee "$RUNNER_TEMP/oin-offline"
+          printf '\nOffline model management with the archived helper\n' >> dist/macos-arm64/test-results.txt
+          awk '/^test .* \.\.\. ok$|^test result:/' "$RUNNER_TEMP/oin-offline" >> dist/macos-arm64/test-results.txt
           python3 -B "$GITHUB_WORKSPACE/qa/check_api.py" --driver "$PWD/native/target/debug/examples/pilot" \
             | tee "$RUNNER_TEMP/oin-api-checks"
           printf '\nReal model CPU and loopback HTTP checks, with helper from verified archive\n' >> dist/macos-arm64/test-results.txt

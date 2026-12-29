@@ -42,9 +42,11 @@ fn failed_acquisition_preserves_original_and_registered_copy() {
     let dir = std::env::temp_dir().join(format!("lic-registry-{}", std::process::id()));
     fs::create_dir_all(&dir).unwrap();
     let original = dir.join("original.gguf");
-    let mut bytes = vec![0u8; 24];
+    let mut bytes = vec![0u8; 128];
     bytes[..4].copy_from_slice(b"GGUF");
     bytes[4..8].copy_from_slice(&3u32.to_le_bytes());
+    bytes[8] = 1; // Tensor count
+    bytes[16] = 1; // Metadata count
     fs::write(&original, &bytes).unwrap();
     let managed = dir.join("managed");
     assert!(matches!(

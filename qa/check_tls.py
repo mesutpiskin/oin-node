@@ -3,7 +3,8 @@ import ssl
 import sys
 import tempfile
 from pathlib import Path
-from check_api import child, command, json_request, require, payload, CHAT
+from check_api import child, command, json_request, require, assert_port_closed
+from check_private import verified_session
 from consumer import Node
 
 
@@ -12,11 +13,9 @@ def main(driver):
         first = command(proc, "tls")
         cert = Path(directory) / "session.pem"
         cert.write_text(first["certificate"])
-        session = Node(first["endpoint"], first["token"], str(cert))
-        model = json_request(session, "/v1/models")["data"][0]["id"]
-        result = json_request(session, CHAT, payload(model))
-        require(result["choices"][0]["message"]["content"].strip(), "empty TLS response")
+        verified_session(first["endpoint"], first["token"], str(cert))
         require(command(proc, "stop")["ok"], "could not revoke session")
+        assert_port_closed(first["endpoint"])
         second = command(proc, "tls")
         stale = Node(second["endpoint"], second["token"], str(cert))
         try:
