@@ -30,8 +30,15 @@ const defaults = {
   maxTokens: 256,
 };
 function controls(values) {
-  for (const [id, value] of Object.entries(values))
-    if (id in defaults) $(id).value = value ?? "";
+  for (const [id, value] of Object.entries(values)) {
+    if (!Object.hasOwn(defaults, id)) continue;
+    // Rust f32 values can arrive widened through IPC. Match the step of the numeric controls.
+    $(id).value =
+      typeof value === "number" &&
+      ["temperature", "topP", "repeatPenalty"].includes(id)
+        ? Number(value.toFixed(2))
+        : (value ?? "");
+  }
   updateMode();
 }
 function updateMode() {

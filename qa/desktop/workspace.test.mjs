@@ -42,7 +42,15 @@ window.__TAURI__ = {
         case "model_preferences":
           return a.settings
             ? null
-            : { settings: { threads: 3 }, sampling: { seed: 12 } };
+            : {
+                settings: { threads: 3 },
+                sampling: {
+                  seed: 12,
+                  temperature: Math.fround(0.7),
+                  topP: Math.fround(0.9),
+                  repeatPenalty: Math.fround(1.13),
+                },
+              };
         case "model_load":
           publish({
             model: { id: a.modelId, status: "ready" },
@@ -129,6 +137,10 @@ test("desktop workflow with simulated IPC", async (t) => {
     async () => {
       assert.equal($("threads").value, "3");
       assert.equal($("seed").value, "12");
+      assert.equal($("temperature").value, "0.7");
+      assert.equal($("topP").value, "0.9");
+      assert.equal($("repeatPenalty").value, "1.13");
+      assert.ok($("sampling").checkValidity());
       await click("Load");
       type("<|");
       await click("Send");
