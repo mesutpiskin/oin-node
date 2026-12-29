@@ -9,6 +9,8 @@ OIN Node is the desktop client for Open Inference Network. Run Qwen2.5 Instruct 
 
 ## Get started
 
+For a published version, download `OIN-Node-macos-arm64.zip` and its `.sha256` file from [Releases](https://github.com/mesutpiskin/oin-node/releases). Run `shasum -a 256 -c OIN-Node-macos-arm64.zip.sha256` in the download directory before extracting the app. Continue at step 2 below. For development builds, start at step 1.
+
 1. Choose a successful [macOS arm64 run](https://github.com/mesutpiskin/oin-node/actions/workflows/macos.yml) for your commit. Download and unpack its artifact. In the extracted folder run `shasum -a 256 -c OIN-Node-macos-arm64.zip.sha256`, then expand the inner ZIP. The app is ad hoc signed, without Developer ID signing or notarization. Gatekeeper may block it. Use a trusted build on a test Mac.
 2. Open **Models**, download the pinned Qwen2.5 1.5B Instruct Q4_K_M from Hugging Face (1.12 GB), or import a trusted compatible GGUF. Only the reference model has been tested. Allow extra space for verification. No model ships in the archive.
 3. Choose CPU or Metal and select **Load**. In **Local chat**, ask a question. Set temperature to zero, change output tokens from 8 to 64 and retry. Compare the last two runs. A length finish indicates an output cap. Context must cover both the formatted prompt and the requested output.

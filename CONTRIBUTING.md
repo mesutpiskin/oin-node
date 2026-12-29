@@ -42,3 +42,7 @@ cargo test --locked --manifest-path native/Cargo.toml --test real_acquisition --
 ## Pull requests
 
 Include the problem, the change and the checks you ran. Mark untested hardware explicitly. For UI changes, include a screenshot with private data removed. For changes to sharing, run the relevant [HTTP or TLS checks](qa/README.md). Keep model files, credentials and generated builds out of the patch.
+
+## Release process
+
+Pushing a version tag such as `v0.1.0` triggers the macOS package and inference checks. When they pass, Actions creates a draft GitHub release with the tested ZIP, SHA-256 file and test report. Review the assets and release notes before publishing. Ordinary branch pushes and pull requests never create releases.
