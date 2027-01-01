@@ -5,7 +5,7 @@ OIN Node is the desktop client for Open Inference Network. Run Qwen2.5 Instruct 
 **Platform** · Apple Silicon, macOS 13.3 or later.
 **Models** · Qwen2.5 1.5B Instruct Q4_K_M or Q8_0 and SmolLM2 360M Instruct Q8_0, downloaded separately
 
-[Build from source](#build-from-source) · [API](#api) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)
+[Documentation](https://mesutpiskin.github.io/oin-node/) · [Build from source](#build-from-source) · [API](#api) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)
 
 ## Get started
 
