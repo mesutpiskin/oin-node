@@ -133,6 +133,7 @@ fn offline_import_reopen_load_and_remove_preserves_original() {
     let backend = start();
     let generation = backend.snapshot()["generation"].as_u64().unwrap();
     assert_eq!(backend.snapshot()["models"][0]["id"], id);
+    assert_eq!(backend.snapshot()["models"][0]["bytes"], acquisition::SIZE);
     backend.load(generation, id, 2048).unwrap();
     assert_eq!(backend.snapshot()["model"]["status"], "ready");
     assert_eq!(backend.snapshot()["api"]["enabled"], false);

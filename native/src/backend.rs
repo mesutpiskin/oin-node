@@ -38,7 +38,7 @@ pub struct Message {
 pub type Event = Arc<dyn Fn(&str, Value) + Send + Sync>;
 struct State {
     session: Session,
-    models: HashMap<String, PathBuf>,
+    models: HashMap<String, (PathBuf, u64)>,
     selections: HashMap<String, PathBuf>,
     nonce: u64,
     model: Option<Model>,
@@ -79,7 +79,11 @@ impl Backend {
                         && id.bytes().all(|b| b.is_ascii_hexdigit())
                         && path.extension().is_some_and(|s| s == "gguf")
                     {
-                        models.insert(id.to_owned(), path.clone());
+                        if let Ok(meta) = entry.metadata() {
+                            if meta.is_file() {
+                                models.insert(id.to_owned(), (path.clone(), meta.len()));
+                            }
+                        }
                     }
                 }
             }
@@ -118,7 +122,7 @@ impl Backend {
     }
     fn snapshot_locked(s: &State) -> Value {
         json!({"generation":s.session.generation(),"revision":s.session.revision(),
-          "model":s.model,"models":s.models.keys().map(|id|json!({"id":id,"name":model_name(id),"status":"registered"})).collect::<Vec<_>>(),
+          "model":s.model,"models":s.models.iter().map(|(id,(_,bytes))|json!({"id":id,"bytes":bytes,"name":model_name(id),"status":"registered"})).collect::<Vec<_>>(),
           "catalog":crate::acquisition::catalog(),"hardware":s.hardware,
           "api":{"enabled":s.sharing},"source":s.session.active().map(|_|if s.remote {"remote"} else {"local"}),"download":s.download.as_ref().map(|flag|json!({"kind":if s.importing {"import"}else{"download"},"status":if flag.load(Ordering::SeqCst){"cancelling"}else if s.importing {"importing"}else{"downloading"},"percent":s.download_percent})),"metrics":s.metrics,"busy":s.session.active().is_some(),
           "requestId":s.session.active().map(|t|&t.request_id)})
@@ -144,7 +148,7 @@ impl Backend {
         Ok(())
     }
     fn estimate_locked(s: &mut State, id: &str, context: u32) -> Result<()> {
-        let path = s.models.get(id).ok_or(failure("UNAVAILABLE"))?;
+        let (path, _) = s.models.get(id).ok_or(failure("UNAVAILABLE"))?;
         if !(128..=MAX_CONTEXT).contains(&context) {
             return Err(failure("OUT_OF_MEMORY"));
         }
@@ -197,10 +201,11 @@ impl Backend {
         let committed = match result {
             Ok(staged) => {
                 let id = staged.sha256.clone();
+                let bytes = staged.bytes;
                 staged
                     .commit(&self.directory)
                     .map(|path| {
-                        s.models.insert(id, path);
+                        s.models.insert(id, (path, bytes));
                     })
                     .map_err(|e| failure(e.code()))
             }
@@ -282,8 +287,9 @@ impl Backend {
             staged
                 .and_then(|file| {
                     let id = file.sha256.clone();
+                    let bytes = file.bytes;
                     let path = file.commit(&self.directory)?;
-                    s.models.insert(id, path);
+                    s.models.insert(id, (path, bytes));
                     Ok(())
                 })
                 .map_err(|e| failure(e.code()))
@@ -334,7 +340,7 @@ impl Backend {
             {
                 return Err(failure("OUT_OF_MEMORY"));
             }
-            let p = s.models.get(id).cloned().ok_or(failure("UNAVAILABLE"))?;
+            let (p, _) = s.models.get(id).cloned().ok_or(failure("UNAVAILABLE"))?;
             s.session
                 .set_ready(expected, false)
                 .map_err(|_| failure("BUSY"))?;
@@ -416,7 +422,7 @@ impl Backend {
         {
             return Err(failure("BUSY"));
         }
-        let path = s.models.get(id).ok_or(failure("UNAVAILABLE"))?;
+        let (path, _) = s.models.get(id).ok_or(failure("UNAVAILABLE"))?;
         std::fs::remove_file(path).map_err(|_| failure("UNAVAILABLE"))?;
         s.models.remove(id);
         let ready = s.engine.is_some();

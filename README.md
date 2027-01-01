@@ -3,7 +3,7 @@
 OIN Node is the desktop client for Open Inference Network. Run Qwen2.5 Instruct or SmolLM2 Instruct locally on an Apple Silicon Mac, compare CPU and Metal inference, and optionally share a model over OpenAI-style chat and Anthropic-style text Messages APIs. Sharing is off by default. Local chat requires no central service.
 
 **Platform** · Apple Silicon, macOS 13.3 or later.
-**Models** · Qwen2.5 1.5B Instruct Q4_K_M or Q8_0 and SmolLM2 360M Instruct Q8_0, downloaded separately
+**Models** · Qwen2.5 Instruct 0.5B and 1.5B, SmolLM2 Instruct 360M and 1.7B, downloaded separately
 
 [Documentation](https://mesutpiskin.github.io/oin-node/) · [Build from source](#build-from-source) · [API](#api) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)
 
@@ -12,7 +12,7 @@ OIN Node is the desktop client for Open Inference Network. Run Qwen2.5 Instruct 
 For a published version, download `OIN-Node-macos-arm64.zip` and its `.sha256` file from [Releases](https://github.com/mesutpiskin/oin-node/releases). Run `shasum -a 256 -c OIN-Node-macos-arm64.zip.sha256` in the download directory before extracting the app. Continue at step 2 below. For development builds, start at step 1.
 
 1. Choose a successful [macOS arm64 run](https://github.com/mesutpiskin/oin-node/actions/workflows/macos.yml) for your commit. Download and unpack its artifact. In the extracted folder run `shasum -a 256 -c OIN-Node-macos-arm64.zip.sha256`, then expand the inner ZIP. The app is ad hoc signed, without Developer ID signing or notarization. Gatekeeper may block it. Use a trusted build on a test Mac.
-2. Open **Models**, download the pinned Qwen2.5 1.5B Instruct Q4_K_M from Hugging Face (1.12 GB), or import a trusted compatible GGUF. Use **All** to browse offline. **Search** matches text locally and contacts Hugging Face for matching pinned repositories. Check the license and quantization before downloading. Allow extra space for verification. No model ships in the archive.
+2. Open **Models**, download the pinned Qwen2.5 1.5B Instruct Q4_K_M from Hugging Face (1.12 GB), or import a trusted compatible GGUF. Use **All** to browse offline. **Search** matches text locally and contacts Hugging Face for matching pinned repositories. Use `is:saved`, `is:new`, `under:1` (decimal GB) or `offline:Qwen` to filter locally. Combine terms such as `is:new Qwen under:1.5`. The managed library lists file sizes and total storage. Check the license and quantization before downloading. Allow extra space for verification. No model ships in the archive.
 3. Choose CPU or Metal and select **Load**. In **Local chat**, ask a question. Set temperature to zero, change output tokens from 8 to 64 and retry. Compare the last two runs. A length finish indicates an output cap. Context must cover both the formatted prompt and the requested output.
 4. Use **API sharing** to start a session. Keep the token on the web server. Closing the window or stopping sharing ends access. Reloading a model requires stopping sharing first.
 

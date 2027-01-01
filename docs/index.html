@@ -382,7 +382,7 @@ bash scripts/verify-macos-package.sh dist/macos-arm64/OIN-Node-macos-arm64.zip</
                 <tr>
                   <td>SmolLM2 360M Instruct</td>
                   <td>Q8_0</td>
-                  <td>386 MB</td>
+                  <td>387 MB</td>
                 </tr>
                 <tr>
                   <td>Qwen2.5 1.5B Instruct</td>
@@ -394,6 +394,26 @@ bash scripts/verify-macos-package.sh dist/macos-arm64/OIN-Node-macos-arm64.zip</
                   <td>Q8_0</td>
                   <td>1.89 GB</td>
                 </tr>
+                <tr>
+                  <td>Qwen2.5 1.5B Instruct</td>
+                  <td>Q5_K_M</td>
+                  <td>1.29 GB</td>
+                </tr>
+                <tr>
+                  <td>Qwen2.5 1.5B Instruct</td>
+                  <td>Q6_K</td>
+                  <td>1.46 GB</td>
+                </tr>
+                <tr>
+                  <td>Qwen2.5 0.5B Instruct</td>
+                  <td>Q4_K_M</td>
+                  <td>492 MB</td>
+                </tr>
+                <tr>
+                  <td>SmolLM2 1.7B Instruct</td>
+                  <td>Q4_K_M</td>
+                  <td>1.06 GB</td>
+                </tr>
               </tbody>
             </table>
             <p>
@@ -403,6 +423,31 @@ bash scripts/verify-macos-package.sh dist/macos-arm64/OIN-Node-macos-arm64.zip</
               <strong>Estimate memory</strong> with your intended context
               length.
             </p>
+            <h3 id="filters">Find models offline</h3>
+            <p>
+              Type <code>is:saved</code> to see installed catalog files or
+              <code>is:new</code> to see remaining downloads. Combine filters
+              such as <code>is:new Qwen under:1.5</code> to find a smaller file.
+              Sizes use decimal GB. Use <code>offline:Qwen</code> for local text
+              search. Choose All to reset. The list under On this Mac includes
+              local imports, file sizes and total managed storage.
+            </p>
+            <figure class="capture">
+              <a href="images/filter.png"
+                ><img
+                  src="images/filter.png"
+                  alt="The offline query is:new Qwen under:1 selects Qwen2.5 0.5B with the Mac session readings on the left"
+                  width="1770"
+                  height="1194"
+                  loading="lazy"
+              /></a>
+              <figcaption>
+                Try <code>is:new Qwen under:1</code> to find the smaller Qwen
+                download. The left column shows
+                <a href="#monitor">live Mac readings</a>.
+                <a href="images/filter.png">Full size ↗</a>
+              </figcaption>
+            </figure>
             <h3 id="import">Import and remove a copy</h3>
             <p>
               Choose <strong>Import local GGUF</strong> and select a trusted
@@ -525,6 +570,21 @@ bash scripts/verify-macos-package.sh dist/macos-arm64/OIN-Node-macos-arm64.zip</
               output cap to 64 and select <strong>Retry</strong>. Open
               <strong>Compare runs</strong> to inspect the latest two responses.
               Did the finish reason change?
+            </p>
+            <h3 id="monitor">Read the Mac session summary</h3>
+            <p>
+              While the window is visible, the session summary refreshes about
+              every three seconds. GPU activity includes all apps. Available RAM
+              estimates free and inactive memory against installed memory.
+              Thermal shows macOS pressure from Nominal through Fair, Serious
+              and Critical. It does not report a temperature in degrees.
+            </p>
+            <p>
+              Battery draw estimates whole-device discharge in watts. Watt-hours
+              accumulate across adjacent visible samples on battery. Sleep gaps
+              and missing data are excluded. A dash means the sensor is
+              unavailable. A desktop Mac may have no battery readings. The app
+              stores no monitoring history on disk.
             </p>
             <h3 id="metrics">Read the measurements</h3>
             <p>

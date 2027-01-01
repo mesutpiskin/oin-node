@@ -56,6 +56,22 @@ const QWEN: Model = Model {
 static MODELS: &[Model] = &[
     QWEN,
     Model {
+        id: "qwen2.5-1.5b-instruct-q5-k-m",
+        filename: "qwen2.5-1.5b-instruct-q5_k_m.gguf",
+        quantization: "Q5_K_M",
+        sha256: "b46661073c18e5b56a41fa320975f866a00def1ff08feef4718e013258896f8c",
+        size: 1285494304,
+        ..QWEN
+    },
+    Model {
+        id: "qwen2.5-1.5b-instruct-q6-k",
+        filename: "qwen2.5-1.5b-instruct-q6_k.gguf",
+        quantization: "Q6_K",
+        sha256: "e16d94f3b1eb243f6f6be9eee51090ef5dfd741324394fd5b6e0e425c33df5c7",
+        size: 1464178720,
+        ..QWEN
+    },
+    Model {
         id: "qwen2.5-1.5b-instruct-q8-0",
         filename: "qwen2.5-1.5b-instruct-q8_0.gguf",
         quantization: "Q8_0",
@@ -73,6 +89,28 @@ static MODELS: &[Model] = &[
         quantization: "Q8_0",
         sha256: "48ab3034d0dd401fbc721eb1df3217902fee7dab9078992d66431f09b7750201",
         size: 386404992,
+    },
+    Model {
+        id: "qwen2.5-0.5b-instruct-q4-k-m",
+        name: "Qwen2.5 0.5B Instruct",
+        repository: "Qwen/Qwen2.5-0.5B-Instruct-GGUF",
+        revision: "9217f5db79a29953eb74d5343926648285ec7e67",
+        license: "Apache-2.0",
+        filename: "qwen2.5-0.5b-instruct-q4_k_m.gguf",
+        quantization: "Q4_K_M",
+        sha256: "74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db",
+        size: 491400032,
+    },
+    Model {
+        id: "smollm2-1.7b-instruct-q4-k-m",
+        name: "SmolLM2 1.7B Instruct",
+        repository: "HuggingFaceTB/SmolLM2-1.7B-Instruct-GGUF",
+        revision: "2d4a76a30b4af41ecd395c35725ac11688d4cfe4",
+        license: "Apache-2.0",
+        filename: "smollm2-1.7b-instruct-q4_k_m.gguf",
+        quantization: "Q4_K_M",
+        sha256: "decd2598bc2c8ed08c19adc3c8fdd461ee19ed5708679d1c54ef54a5a30d4f33",
+        size: 1055609536,
     },
 ];
 pub fn find(id: &str) -> Option<&'static Model> {

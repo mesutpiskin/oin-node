@@ -125,3 +125,27 @@ fn blocked_ids_cannot_stage_a_download() {
         assert!(!path.exists());
     }
 }
+
+#[test]
+#[ignore = "downloads and verifies the publisher file before real inference"]
+fn expanded_qwen2_5_0_5b_instruct_q4_k_m() {
+    download_and_run("qwen2.5-0.5b-instruct-q4-k-m");
+}
+
+#[test]
+#[ignore = "downloads and verifies the publisher file before real inference"]
+fn expanded_smollm2_1_7b_instruct_q4_k_m() {
+    download_and_run("smollm2-1.7b-instruct-q4-k-m");
+}
+
+#[test]
+#[ignore = "downloads and verifies the publisher file before real inference"]
+fn expanded_qwen2_5_1_5b_instruct_q5_k_m() {
+    download_and_run("qwen2.5-1.5b-instruct-q5-k-m");
+}
+
+#[test]
+#[ignore = "downloads and verifies the publisher file before real inference"]
+fn expanded_qwen2_5_1_5b_instruct_q6_k() {
+    download_and_run("qwen2.5-1.5b-instruct-q6-k");
+}

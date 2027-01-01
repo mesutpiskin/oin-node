@@ -1,3 +1,4 @@
+import { filterPins, sizeText } from "./library.mjs";
 import { monitor } from "./monitor.mjs";
 import { help, stopError, metricText, peakMemory } from "./settings.mjs";
 import {
@@ -273,7 +274,8 @@ $("load").onsubmit = (e) => {
   e.preventDefault();
   if (state.model) load(state.model.id);
 };
-let query = "",
+let localQuery = null,
+  query = "",
   results = null,
   selectedPin = "";
 function discovery(view) {
@@ -295,6 +297,7 @@ function discovery(view) {
     "All",
     () => {
       query = input.value = "";
+      localQuery = null;
       results = null;
       render();
     },
@@ -304,24 +307,39 @@ function discovery(view) {
   form.onsubmit = (e) => {
     e.preventDefault();
     const term = query.trim();
-    if (!term) {
+    if (!term || /(^|\s)(is:saved|is:new|under:|offline:)/i.test(term)) {
+      localQuery = term.replace(/(^|\s)offline:/gi, " ").trim() || null;
       results = null;
+      selectedPin = "";
       render();
       return;
     }
     action(async () => {
-      results = await call("catalog_search", { query: term });
-      selectedPin = results[0]?.id || "";
+      try {
+        results = await call("catalog_search", { query: term });
+        localQuery = null;
+      } catch (error) {
+        if (error?.code !== "UNAVAILABLE") throw error;
+        results = null;
+        localQuery = term;
+        $("error").textContent =
+          "Hugging Face is unavailable. Showing offline matches.";
+        $("error").hidden = false;
+      }
+      selectedPin = "";
     });
   };
   view.append(
     form,
     node(
       "small",
-      "Search checks compatible repositories on Hugging Face. All shows the offline catalog.",
+      "Search Hugging Face or filter offline with is:saved, is:new, under:1 (GB) or offline:Qwen. All resets filters.",
     ),
   );
-  const available = results ?? state.catalog;
+  const available =
+    localQuery !== null
+      ? filterPins(state.catalog, state.models, localQuery)
+      : (results ?? state.catalog);
   if (!available.length) {
     view.append(
       node(
@@ -365,7 +383,10 @@ function models(view) {
     node("h2", "Models"),
     node("p", "Choose a model, review the settings, then load it into memory."),
   );
-  if (state.download && !results?.length) results = null;
+  if (state.download?.kind === "import") {
+    localQuery = null;
+    results = null;
+  }
   const catalog = discovery(view);
   if (catalog) {
     const card = node("article");
@@ -377,7 +398,7 @@ function models(view) {
         [
           catalog.repository,
           catalog.quantization,
-          catalog.size && (catalog.size / 1e9).toFixed(2) + " GB",
+          catalog.size && sizeText(catalog.size),
           catalog.license,
           catalog.downloads != null &&
             catalog.downloads + " repository downloads",
@@ -417,12 +438,22 @@ function models(view) {
     else card.append(node("small", "Saved on this Mac"));
     view.append(card);
   }
-  view.append(node("h3", "On this Mac"));
-  for (const m of state.models) {
+  const total = state.models.reduce((sum, m) => sum + (m.bytes ?? 0), 0);
+  view.append(
+    node(
+      "h3",
+      "On this Mac" +
+        (total ? " · " + state.models.length + " · " + sizeText(total) : ""),
+    ),
+  );
+  const sorted = [...state.models].sort((a, b) =>
+    modelName(a.id).localeCompare(modelName(b.id)),
+  );
+  for (const m of sorted) {
     const row = node("article");
     const selected = m.id === state.model?.id;
     row.append(
-      node("b", modelName(m.id)),
+      node("b", modelName(m.id) + (m.bytes ? " · " + sizeText(m.bytes) : "")),
       node("small", m.id),
       button("Restore settings", () => action(() => restore(m.id)), pending),
       button(
@@ -456,7 +487,13 @@ function models(view) {
         button(
           "Remove copy",
           () => {
-            if (window.confirm("Remove this managed copy?"))
+            if (
+              window.confirm(
+                "Remove the managed copy of " +
+                  modelName(m.id) +
+                  "? The original import stays on disk.",
+              )
+            )
               action(() => call("model_remove", { modelId: m.id }));
           },
           pending || state.busy,

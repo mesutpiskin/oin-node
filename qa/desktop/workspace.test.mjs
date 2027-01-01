@@ -40,6 +40,7 @@ window.__TAURI__ = {
           else if (a.name) delete profiles[a.name];
           return profiles;
         case "catalog_search":
+          if (a.query === "Offline") throw { code: "UNAVAILABLE" };
           return state.catalog.filter((m) => m.name.includes(a.query));
         case "api_probe":
           return { enabled: false };
@@ -249,4 +250,46 @@ test("model search, quantization selection and download target", async () => {
   assert.match($("view").textContent, /No compatible models/);
   await click("All");
   assert.equal($("modelQuery").value, "");
+});
+
+test("offline filters, storage totals and search recovery", async () => {
+  publish({
+    catalog: [
+      {
+        id: "a",
+        sha256: "abc",
+        size: 500000000,
+        name: "Offline model",
+        quantization: "Q4",
+      },
+      {
+        id: "b",
+        sha256: "def",
+        size: 1500000000,
+        name: "Other",
+        quantization: "Q8",
+      },
+    ],
+    models: [{ id: "abc", bytes: 500000000 }],
+  });
+  const count = () => calls.filter(([n]) => n === "catalog_search").length;
+  const before = count();
+  for (const [q, expected] of [
+    ["is:saved", "Offline model"],
+    ["is:new", "Other"],
+    ["under:1", "Offline model"],
+    ["offline:q8", "Other"],
+  ]) {
+    $("modelQuery").value = q;
+    $("modelQuery").oninput();
+    await click("Search");
+    assert.equal($("pin-name").value, expected);
+  }
+  assert.equal(count(), before);
+  assert.match($("view").textContent, /On this Mac · 1 · 500 MB/);
+  $("modelQuery").value = "Offline";
+  $("modelQuery").oninput();
+  await click("Search");
+  assert.equal($("pin-name").value, "Offline model");
+  assert.equal($("error").hidden, false);
 });
