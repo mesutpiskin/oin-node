@@ -94,6 +94,149 @@
               You control the local model files and decide when other
               applications can send requests.
             </p>
+            <h3 id="network-flow">How a request travels</h3>
+            <p>
+              <strong>OIN Node</strong> runs the model on the owner’s Mac.
+              <strong>Open Inference Network</strong> is the wider project.
+              Compare today’s direct connection with the proposed network below.
+            </p>
+            <figure class="flow" data-mode="direct">
+              <div class="modes" role="group" aria-label="Connection type">
+                <button data-view="direct" aria-pressed="true">
+                  Today · Direct
+                </button>
+                <button data-view="planned" aria-pressed="false">
+                  Future · Network
+                </button>
+              </div>
+              <svg
+                viewBox="0 0 560 254"
+                role="img"
+                aria-labelledby="flow-title"
+              >
+                <title id="flow-title">
+                  A trusted app sends a request directly to OIN Node. The Mac
+                  runs the model and returns tokens.
+                </title>
+                <defs>
+                  <pattern
+                    id="mesh"
+                    width="14"
+                    height="14"
+                    patternUnits="userSpaceOnUse"
+                  >
+                    <circle cx="7" cy="7" r="1" fill="#a2c0ae" opacity=".45" />
+                  </pattern>
+                  <g id="mac">
+                    <path d="M-49 0v14l49 24 49-24V0" fill="#125944" />
+                    <path
+                      d="M-49 0L0-24 49 0 0 24Z"
+                      fill="#c2e4bf"
+                      stroke="#125944"
+                      stroke-width="2"
+                    />
+                    <path
+                      d="m-17 0 17-9 17 9-17 9Z"
+                      fill="none"
+                      stroke="#125944"
+                      stroke-width="3"
+                    />
+                    <circle cx="36" cy="12" r="3" fill="#d7ff76" />
+                  </g>
+                </defs>
+                <rect width="560" height="254" fill="url(#mesh)" />
+                <g class="direct">
+                  <path id="direct-path" class="wire" d="M102 118H448" />
+                  <text x="280" y="43">OIN Node</text>
+                  <text x="178" y="97" class="sub">HTTPS</text>
+                  <text x="383" y="97" class="sub">Local</text>
+                  <g transform="translate(280 118)">
+                    <use href="#mac" />
+                    <use href="#mac" y="-20" />
+                  </g>
+                  <rect
+                    x="446"
+                    y="81"
+                    width="86"
+                    height="74"
+                    rx="16"
+                    fill="#125944"
+                  />
+                  <path
+                    d="M464 110l25-13 25 13-25 13Zm0 9 25 13 25-13m-50 9 25 13 25-13"
+                    stroke="#d7ff98"
+                    fill="none"
+                    stroke-width="3"
+                  />
+                  <text x="489" y="186">Model</text>
+                  <text x="280" y="205" class="sub">Owner’s Mac</text>
+                  <path d="M227 186h105" stroke="#709e84" />
+                </g>
+                <g class="planned">
+                  <path
+                    class="wire idle"
+                    d="M274 118C370 118 345 188 430 188"
+                  />
+                  <path
+                    id="planned-path"
+                    class="wire"
+                    d="M102 118H274C370 118 345 58 430 58"
+                  />
+                  <circle cx="274" cy="118" r="39" fill="#125944" />
+                  <path
+                    d="M251 118l22-20 20 20-20 20Z"
+                    fill="none"
+                    stroke="#dcff86"
+                    stroke-width="3"
+                  />
+                  <circle cx="273" cy="118" r="6" fill="#dcff86" />
+                  <text x="274" y="184">OIN Network</text>
+                  <text x="274" y="208" class="sub">Proposed router</text>
+                  <use href="#mac" x="469" y="51" />
+                  <text x="469" y="113">Selected</text>
+                  <use href="#mac" x="469" y="176" opacity=".5" />
+                  <text x="469" y="238" class="sub">Other node</text>
+                </g>
+                <rect
+                  x="24"
+                  y="84"
+                  width="82"
+                  height="66"
+                  rx="9"
+                  fill="#fffef8"
+                  stroke="#125944"
+                  stroke-width="3"
+                />
+                <path
+                  d="M24 101h82M49 116l-8 8 8 8m31-16 8 8-8 8m-19 3 8-22"
+                  stroke="#125944"
+                  stroke-width="3"
+                  fill="none"
+                />
+                <text x="65" y="185">Your app</text>
+                <circle
+                  id="packet"
+                  cx="102"
+                  cy="118"
+                  r="9"
+                  fill="#daff74"
+                  stroke="#104c39"
+                  stroke-width="3"
+                />
+              </svg>
+              <figcaption>
+                <button id="play" hidden>Play</button
+                ><span id="phase"
+                  >The app sends a request. The Mac runs the model and streams
+                  text back.</span
+                >
+              </figcaption>
+            </figure>
+            <p>
+              Only the request and response travel between devices. The model
+              weights stay with their owner. This illustration makes no network
+              requests. <a href="#vision">Read the project vision →</a>
+            </p>
             <h3 id="capabilities">What you can do</h3>
             <ul>
               <li>
@@ -206,6 +349,20 @@ bash scripts/verify-macos-package.sh dist/macos-arm64/OIN-Node-macos-arm64.zip</
             <div class="eyebrow">Get started / 03</div>
             <h2>Models</h2>
             <h3 id="catalog">Pick a verified download</h3>
+            <figure class="capture">
+              <a href="images/models.png"
+                ><img
+                  src="images/models.png"
+                  alt="Models showing the Qwen2.5 Q4_K_M download, digest and processor settings"
+                  width="1770"
+                  height="1194"
+                  loading="lazy"
+              /></a>
+              <figcaption>
+                Check the selected file and quantization before loading.
+                <a href="images/models.png">Full size ↗</a>
+              </figcaption>
+            </figure>
             <p>
               In <strong>Models</strong>, choose <strong>All</strong> for the
               offline list. Search matches your query locally and checks
@@ -260,6 +417,20 @@ bash scripts/verify-macos-package.sh dist/macos-arm64/OIN-Node-macos-arm64.zip</
             <div class="eyebrow">Workspace / 04</div>
             <h2>Local chat</h2>
             <h3 id="first-answer">Get your first answer</h3>
+            <figure class="capture">
+              <a href="images/chat.png"
+                ><img
+                  src="images/chat.png"
+                  alt="Local chat with a Qwen answer, 29 GPU layers and API off"
+                  width="1770"
+                  height="1194"
+                  loading="lazy"
+              /></a>
+              <figcaption>
+                One real Metal run produced 37 tokens at 34 tokens/s. Your
+                results will vary. <a href="images/chat.png">Full size ↗</a>
+              </figcaption>
+            </figure>
             <ol>
               <li>
                 Under <strong>On this Mac</strong>, choose a downloaded model.
@@ -373,6 +544,20 @@ bash scripts/verify-macos-package.sh dist/macos-arm64/OIN-Node-macos-arm64.zip</
             <div class="eyebrow">Workspace / 07</div>
             <h2>API sharing</h2>
             <h3 id="loopback">Start on this Mac</h3>
+            <figure class="capture">
+              <a href="images/sharing.png"
+                ><img
+                  src="images/sharing.png"
+                  alt="API sharing configured for 127.0.0.1 on port 8443 with sharing off"
+                  width="1770"
+                  height="1194"
+                  loading="lazy"
+              /></a>
+              <figcaption>
+                Check the address before you start sharing.
+                <a href="images/sharing.png">Full size ↗</a>
+              </figcaption>
+            </figure>
             <p>
               Load a model, open <strong>API sharing</strong>, leave the address
               at <code>127.0.0.1</code> and choose an unused port such as
@@ -620,6 +805,7 @@ echo "$model"</code></pre>
           <section id="vision">
             <div class="eyebrow">Project / 12</div>
             <h2>Vision &amp; mission</h2>
+            <p><a href="#network-flow">Watch the request flow ↑</a></p>
             <h3 id="access">Make inference more accessible</h3>
             <p>
               A research group may have a useful question and no GPU budget. A

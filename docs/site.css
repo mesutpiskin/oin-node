@@ -501,3 +501,90 @@ dialog::backdrop {
     max-width: 100%;
   }
 }
+figure {
+  margin: 24px 0;
+}
+.capture img,
+.flow {
+  border-radius: 13px;
+  border: 1px solid #cbdbd1;
+  box-shadow: 0 8px 26px #153f2810;
+}
+.capture img,
+.flow svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.capture img {
+  cursor: zoom-in;
+}
+figcaption {
+  font-size: 14px;
+  color: var(--muted);
+  margin-top: 12px;
+}
+.flow {
+  background: #eef5e9;
+  overflow: hidden;
+}
+.flow text {
+  font:
+    600 19px -apple-system,
+    sans-serif;
+  fill: var(--ink);
+  text-anchor: middle;
+}
+.flow .sub {
+  font-size: 16px;
+  font-weight: 400;
+}
+.flow .wire {
+  stroke: #338765;
+  stroke-width: 3;
+  fill: none;
+  stroke-dasharray: 6 5;
+}
+.flow .idle {
+  opacity: 0.32;
+}
+.flow[data-mode="direct"] .planned,
+.flow[data-mode="planned"] .direct {
+  display: none;
+}
+.flow figcaption,
+.modes {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 16px;
+  background: #fffef8;
+  margin: 0;
+}
+.flow figcaption {
+  min-height: 85px;
+}
+.flow button {
+  font-size: 14px;
+  font-weight: 600;
+}
+.flow button[aria-pressed="true"] {
+  background: var(--green);
+  color: white;
+}
+#play {
+  min-width: 74px;
+}
+@media (max-width: 540px) {
+  .flow button {
+    font-size: 12px;
+    padding: 6px 8px;
+  }
+  .modes {
+    gap: 6px;
+    padding: 10px;
+  }
+  .flow figcaption {
+    min-height: 128px;
+  }
+}

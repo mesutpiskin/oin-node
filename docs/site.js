@@ -121,3 +121,80 @@ function update() {
 update();
 window.addEventListener("scroll", update, { passive: true });
 window.addEventListener("resize", update);
+
+// Animate only the visible diagram. All stages are illustrative and offline.
+const flow = select(".flow"),
+  play = select("#play"),
+  packet = select("#packet");
+const stages = {
+  direct: [
+    "A trusted app sends a prompt over private HTTPS.",
+    "OIN Node checks access and calls the loaded model.",
+    "The Mac generates text locally.",
+    "The answer streams back to the app.",
+  ],
+  planned: [
+    "A client would submit a request to the network.",
+    "A router would select one authorized node with capacity.",
+    "Only the selected node would run the model.",
+    "The network would relay the answer to the client.",
+  ],
+};
+const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+let running = !reduced.matches,
+  visible = false,
+  elapsed = 0,
+  last = 0,
+  frame;
+function draw() {
+  const mode = flow.dataset.mode;
+  const path = select("#" + mode + "-path");
+  const pos = elapsed / 10000;
+  const step = pos < 0.22 ? 0 : pos < 0.44 ? 1 : pos < 0.6 ? 2 : 3;
+  const progress = pos < 0.44 ? pos / 0.44 : pos < 0.6 ? 1 : (1 - pos) / 0.4;
+  const pt = path.getPointAtLength(path.getTotalLength() * progress);
+  packet.setAttribute("cx", pt.x);
+  packet.setAttribute("cy", pt.y);
+  packet.setAttribute("fill", step === 3 ? "#65d6dc" : "#daff74");
+  const label = step + 1 + " / 4 · " + stages[mode][step];
+  if (select("#phase").textContent !== label)
+    select("#phase").textContent = label;
+}
+function tick(now) {
+  if (last) elapsed = (elapsed + Math.min(100, now - last)) % 10000;
+  last = now;
+  draw();
+  frame = requestAnimationFrame(tick);
+}
+function syncFlow() {
+  cancelAnimationFrame(frame);
+  last = 0;
+  play.textContent = running ? "Pause" : "Play";
+  draw();
+  if (running && visible && !document.hidden)
+    frame = requestAnimationFrame(tick);
+}
+play.hidden = false;
+play.onclick = () => {
+  running = !running;
+  syncFlow();
+};
+for (const b of flow.querySelectorAll("[data-view]"))
+  b.onclick = () => {
+    flow.dataset.mode = b.dataset.view;
+    elapsed = 0;
+    for (const other of flow.querySelectorAll("[data-view]"))
+      other.setAttribute("aria-pressed", String(other === b));
+    select("#flow-title").textContent = stages[flow.dataset.mode].join(" ");
+    syncFlow();
+  };
+new IntersectionObserver(([entry]) => {
+  visible = entry.isIntersecting;
+  syncFlow();
+}).observe(flow);
+document.addEventListener("visibilitychange", syncFlow);
+reduced.addEventListener("change", () => {
+  running = !reduced.matches;
+  syncFlow();
+});
+syncFlow();
