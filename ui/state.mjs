@@ -54,6 +54,10 @@ export function token(state, e) {
 }
 export const recovery = (code) =>
   ({
+    INVALID_PROFILE:
+      "Use a unique profile name up to 32 characters. You can save 32 profiles.",
+    INCOMPLETE_JSON:
+      "Increase the output limit and retry. No complete JSON object was generated.",
     BUSY: "A generation is running. Stop it or wait for it to finish.",
     PREFERENCES_IO:
       "Check storage permissions and retry saving the model settings.",

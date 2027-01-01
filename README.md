@@ -1,9 +1,9 @@
 # OIN Node
 
-OIN Node is the desktop client for Open Inference Network. Run Qwen2.5 Instruct locally on an Apple Silicon Mac, compare CPU and Metal inference, and optionally share a model over an OpenAI-compatible API. Sharing is off by default. Local chat requires no central service.
+OIN Node is the desktop client for Open Inference Network. Run Qwen2.5 Instruct or SmolLM2 Instruct locally on an Apple Silicon Mac, compare CPU and Metal inference, and optionally share a model over OpenAI-style chat and Anthropic-style text Messages APIs. Sharing is off by default. Local chat requires no central service.
 
 **Platform** · Apple Silicon, macOS 13.3 or later.
-**Model** · Qwen2.5 1.5B Instruct Q4_K_M, downloaded separately
+**Models** · Qwen2.5 1.5B Instruct Q4_K_M or Q8_0 and SmolLM2 360M Instruct Q8_0, downloaded separately
 
 [Build from source](#build-from-source) · [API](#api) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)
 
@@ -12,9 +12,17 @@ OIN Node is the desktop client for Open Inference Network. Run Qwen2.5 Instruct 
 For a published version, download `OIN-Node-macos-arm64.zip` and its `.sha256` file from [Releases](https://github.com/mesutpiskin/oin-node/releases). Run `shasum -a 256 -c OIN-Node-macos-arm64.zip.sha256` in the download directory before extracting the app. Continue at step 2 below. For development builds, start at step 1.
 
 1. Choose a successful [macOS arm64 run](https://github.com/mesutpiskin/oin-node/actions/workflows/macos.yml) for your commit. Download and unpack its artifact. In the extracted folder run `shasum -a 256 -c OIN-Node-macos-arm64.zip.sha256`, then expand the inner ZIP. The app is ad hoc signed, without Developer ID signing or notarization. Gatekeeper may block it. Use a trusted build on a test Mac.
-2. Open **Models**, download the pinned Qwen2.5 1.5B Instruct Q4_K_M from Hugging Face (1.12 GB), or import a trusted compatible GGUF. Only the reference model has been tested. Allow extra space for verification. No model ships in the archive.
+2. Open **Models**, download the pinned Qwen2.5 1.5B Instruct Q4_K_M from Hugging Face (1.12 GB), or import a trusted compatible GGUF. Use **All** to browse offline. **Search** matches text locally and contacts Hugging Face for matching pinned repositories. Check the license and quantization before downloading. Allow extra space for verification. No model ships in the archive.
 3. Choose CPU or Metal and select **Load**. In **Local chat**, ask a question. Set temperature to zero, change output tokens from 8 to 64 and retry. Compare the last two runs. A length finish indicates an output cap. Context must cover both the formatted prompt and the requested output.
 4. Use **API sharing** to start a session. Keep the token on the web server. Closing the window or stopping sharing ends access. Reloading a model requires stopping sharing first.
+
+## Profiles and structured output
+
+Choose **Fast** for a 1024-token context and greedy decoding, **Balanced** for the default 2048-token context, or **Quality** for a 4096-token context and a larger response budget. These are starting points. Compare timing and answer quality on the same prompt. Select **Apply & reload** to change loading parameters. KV cache type and batch size are managed by the engine.
+
+**Save as…** creates a named profile for use across models. Up to 32 unique names are stored locally. Loading settings and generation parameters are included. System instructions, stop strings, chat messages and credentials are excluded. **Restore settings** on a model still restores that model's last settings independently.
+
+Under **More settings**, try Min-P at 0.05 with nonzero temperature. It filters candidates relative to the most probable token. Choose JSON and clear stop sequences to constrain the response to one JSON object. Output appears after validation. Increase the token budget if generation ends early.
 
 ## API
 
@@ -31,6 +39,8 @@ curl -N -H "Authorization: Bearer $OIN_API_TOKEN" -H 'Content-Type: application/
 ```
 
 The OpenAI-style subset accepts system, user and assistant text, optional stream, temperature, top_p, max_tokens (1–2048) and stop (one string or up to four). Omit stream for JSON. SSE ends with one [DONE] on success. One generation is shared between local and remote clients. Limits include 128 KiB request bodies, 256 messages, 180 seconds per connection and 32 open connections. Errors include 400 for invalid input, 401 for missing or invalid credentials, 404 for unknown models, 429 while busy and 503 for engine failure.
+
+See [Messages, structured output and queuing](qa/messages.md) for the text-only `/v1/messages` endpoint and advanced sampling. By default a busy node responds with HTTP 429. Both generation routes accept `X-OIN-Queue-Ms` to wait up to 30 seconds. At most eight remote requests can wait. Closing sharing cancels pending remote work.
 
 ## Build from source
 

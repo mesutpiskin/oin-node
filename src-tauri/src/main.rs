@@ -206,6 +206,36 @@ fn model_preferences(
     let result = access(&dir, &model_id, update).map_err(|code| Failure { code })?;
     serde_json::to_value(result).map_err(|_| unavailable())
 }
+
+#[tauri::command(rename_all = "camelCase")]
+fn profiles(
+    app: tauri::AppHandle,
+    backend: State<'_, Backend>,
+    expected_generation: u64,
+    name: Option<String>,
+    values: Option<local_inference_core::preferences::Preferences>,
+) -> Reply<Value> {
+    backend.check_generation(expected_generation)?;
+    let dir = app
+        .path()
+        .app_data_dir()
+        .map_err(|_| unavailable())?
+        .join("preferences");
+    let result = local_inference_core::preferences::profiles(&dir, name, values)
+        .map_err(|code| Failure { code })?;
+    serde_json::to_value(result).map_err(|_| unavailable())
+}
+#[tauri::command(rename_all = "camelCase")]
+async fn catalog_search(
+    backend: State<'_, Backend>,
+    expected_generation: u64,
+    query: String,
+) -> Reply<Value> {
+    backend.check_generation(expected_generation)?;
+    local_inference_core::catalog::search(&query)
+        .await
+        .map_err(|code| Failure { code })
+}
 fn main() {
     let app = tauri::Builder::default()
         .setup(|app| {
@@ -248,6 +278,8 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             client_snapshot,
             model_preferences,
+            profiles,
+            catalog_search,
             model_pick,
             model_import,
             model_load,

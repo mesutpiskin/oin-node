@@ -38,6 +38,9 @@ export const help = {
     "Maximum new tokens, 1–2048. Leave room for the prompt in the active context.",
   temperature:
     "0–2. Zero picks the most likely token. Higher values increase randomness.",
+  minP: "Exclude candidates below this fraction of the most probable token. Zero disables Min-P.",
+  jsonObject:
+    "JSON constrains generation to one object. The response appears when complete. Clear stop sequences first.",
   topP: "Keep a set of likely tokens up to this cumulative probability, 0.01–1.",
   topK: "Limit candidates to the most likely K tokens, 0–200. Zero disables this filter.",
   seed: "Random seed, 0–4294967294. Compare runs with the same model and settings.",

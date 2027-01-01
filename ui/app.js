@@ -24,6 +24,8 @@ const defaults = {
   gpuLayers: "",
   temperature: 0.7,
   topP: 0.9,
+  minP: 0,
+  jsonObject: false,
   topK: 40,
   seed: 42,
   repeatPenalty: 1,
@@ -35,7 +37,7 @@ function controls(values) {
     // Rust f32 values can arrive widened through IPC. Match the step of the numeric controls.
     $(id).value =
       typeof value === "number" &&
-      ["temperature", "topP", "repeatPenalty"].includes(id)
+      ["temperature", "topP", "minP", "repeatPenalty"].includes(id)
         ? Number(value.toFixed(2))
         : (value ?? "");
   }
@@ -44,9 +46,9 @@ function controls(values) {
 function updateMode() {
   $("gpuLayers").disabled = $("backend").value === "CPU";
   const greedy = Number($("temperature").value) === 0;
-  for (const id of ["topK", "topP", "seed"]) $(id).disabled = greedy;
+  for (const id of ["topK", "topP", "minP", "seed"]) $(id).disabled = greedy;
   $("greedy").textContent = greedy
-    ? "Greedy decoding ignores Top-P, Top-K and seed."
+    ? "Greedy decoding ignores Top-P, Top-K, Min-P and seed."
     : "Higher values increase randomness.";
 }
 for (const [id, explanation] of Object.entries(help)) {
@@ -54,7 +56,11 @@ for (const [id, explanation] of Object.entries(help)) {
   $(id).setAttribute("aria-description", explanation);
 }
 function syncValidation() {
-  $("stops").setCustomValidity(stopError(sampling().stop));
+  $("stops").setCustomValidity(
+    sampling().jsonObject && sampling().stop.length
+      ? "Clear stop sequences for JSON output."
+      : stopError(sampling().stop),
+  );
   $("maxTokens").setCustomValidity(
     state.model?.status === "ready" &&
       +$("maxTokens").value >= state.hardware.context
@@ -67,11 +73,83 @@ $("sampling").onsubmit = (e) => e.preventDefault();
 controls(defaults);
 $("backend").onchange = $("temperature").oninput = updateMode;
 $("reset").onclick = () => {
+  selectProfile("Balanced");
   controls(defaults);
   describeLoad();
   $("stops").value = "";
   $("system").value = "";
   syncValidation();
+};
+const presets = new Map([
+  ["Fast", { context: 1024, maxTokens: 128, temperature: 0 }],
+  ["Balanced", {}],
+  ["Quality", { context: 4096, maxTokens: 512, temperature: 0.5, topP: 0.95 }],
+]);
+let savedProfiles = new Map();
+function selectProfile(name) {
+  $("profile").value = name;
+  $("deleteProfile").disabled = !savedProfiles.has(name);
+}
+function showProfiles(values, selected) {
+  savedProfiles = new Map(Object.entries(values));
+  const menu = $("profile");
+  menu.length = 1;
+  for (const name of [...presets.keys(), ...savedProfiles.keys()]) {
+    const option = node("option", name);
+    option.value = name;
+    menu.append(option);
+  }
+  selectProfile(selected);
+}
+$("profile").onchange = () => {
+  const name = $("profile").value;
+  selectProfile(name);
+  if (!name) return;
+  const saved = savedProfiles.get(name);
+  controls({
+    ...defaults,
+    ...presets.get(name),
+    ...saved?.settings,
+    ...saved?.sampling,
+  });
+  syncValidation();
+  describeLoad();
+};
+for (const form of [$("load"), $("sampling")])
+  form.addEventListener("input", (e) => {
+    if (Object.hasOwn(defaults, e.target.id)) selectProfile("");
+  });
+$("saveProfile").onclick = () => {
+  syncValidation();
+  if (!$("load").reportValidity()) return;
+  if (!$("sampling").checkValidity()) {
+    $("sampling").querySelector("details").open = true;
+    $("sampling").reportValidity();
+    return;
+  }
+  $("profileName").value = "";
+  $("profileDialog").returnValue = "";
+  $("profileDialog").showModal();
+};
+$("profileDialog").onclose = () => {
+  if ($("profileDialog").returnValue !== "save") return;
+  const name = $("profileName").value.trim();
+  const values = { settings: loading(), sampling: { ...sampling(), stop: [] } };
+  action(async () =>
+    showProfiles(await call("profiles", { name, values }), name),
+  );
+};
+$("deleteProfile").onclick = () => {
+  const name = $("profile").value;
+  if (!savedProfiles.has(name)) return;
+  const dialog = $("removeProfile");
+  $("removeName").textContent = name;
+  dialog.returnValue = "";
+  dialog.onclose = () => {
+    if (dialog.returnValue === "remove")
+      action(async () => showProfiles(await call("profiles", { name }), ""));
+  };
+  dialog.showModal();
 };
 function loading() {
   const backend = $("backend").value;
@@ -89,11 +167,13 @@ function sampling() {
     "maxTokens",
     "temperature",
     "topK",
+    "minP",
     "topP",
     "seed",
     "repeatPenalty",
   ])
     values[id] = +$(id).value;
+  values.jsonObject = $("jsonObject").value === "true";
   return values;
 }
 function node(tag, text, cls) {
@@ -139,7 +219,9 @@ async function action(fn, interrupt = false) {
   }
 }
 const modelName = (id) =>
-  state.catalog.find((m) => m.sha256 === id)?.name ||
+  state.catalog
+    .filter((m) => m.sha256 === id)
+    .map((m) => [m.name, m.quantization].filter(Boolean).join(" · "))[0] ||
   "Local GGUF · " + id.slice(0, 10);
 function navigate(next) {
   page = next;
@@ -181,54 +263,160 @@ async function save(modelId, settings, values) {
 }
 async function restore(modelId) {
   const data = await call("model_preferences", { modelId });
+  selectProfile("");
   controls({ ...defaults, ...data?.settings, ...data?.sampling });
+  describeLoad();
   syncValidation();
 }
 $("load").onsubmit = (e) => {
   e.preventDefault();
   if (state.model) load(state.model.id);
 };
+let query = "",
+  results = null,
+  selectedPin = "";
+function discovery(view) {
+  const form = node("form");
+  form.className = "row";
+  const input = node("input");
+  input.id = "modelQuery";
+  input.type = "search";
+  input.placeholder = "Find models on Hugging Face";
+  input.setAttribute("aria-label", input.placeholder);
+  input.maxLength = 80;
+  input.value = query;
+  input.oninput = () => {
+    query = input.value;
+  };
+  const search = node("button", "Search");
+  search.disabled = input.disabled = pending || !!state.download;
+  const reset = button(
+    "All",
+    () => {
+      query = input.value = "";
+      results = null;
+      render();
+    },
+    search.disabled,
+  );
+  form.append(input, search, reset);
+  form.onsubmit = (e) => {
+    e.preventDefault();
+    const term = query.trim();
+    if (!term) {
+      results = null;
+      render();
+      return;
+    }
+    action(async () => {
+      results = await call("catalog_search", { query: term });
+      selectedPin = results[0]?.id || "";
+    });
+  };
+  view.append(
+    form,
+    node(
+      "small",
+      "Search checks compatible repositories on Hugging Face. All shows the offline catalog.",
+    ),
+  );
+  const available = results ?? state.catalog;
+  if (!available.length) {
+    view.append(
+      node(
+        "p",
+        "No compatible models found. Choose All to browse verified downloads.",
+      ),
+    );
+    return;
+  }
+  const catalog = available.find((m) => m.id === selectedPin) ?? available[0];
+  for (const [field, title, items] of [
+    ["name", "Model", available],
+    [
+      "quantization",
+      "Quantization",
+      available.filter((m) => m.name === catalog.name),
+    ],
+  ]) {
+    const label = node("label", title);
+    const select = node("select");
+    select.id = "pin-" + field;
+    for (const value of new Set(items.map((m) => m[field]))) {
+      const option = node("option", value || "Default");
+      option.value = value || "";
+      option.selected = value === catalog[field];
+      select.append(option);
+    }
+    select.disabled = pending || !!state.download;
+    select.onchange = () => {
+      selectedPin = items.find((m) => m[field] === select.value).id;
+      render();
+      $(select.id).focus();
+    };
+    label.append(select);
+    view.append(label);
+  }
+  return catalog;
+}
 function models(view) {
   view.append(
     node("h2", "Models"),
     node("p", "Choose a model, review the settings, then load it into memory."),
   );
-  const catalog = state.catalog[0];
-  if (!catalog) return;
-  const card = node("article");
-  card.append(
-    node("h3", "Verified download"),
-    node("b", catalog.name),
-    node("p", "Hugging Face · Qwen · Q4_K_M · 1.12 GB · Apache-2.0"),
-    node("small", "Revision " + catalog.revision),
-    node("small", "SHA-256 " + catalog.sha256),
-  );
-  if (state.download) {
-    const progress = node(
-      "p",
-      state.download.percent + "% · " + state.download.status,
-    );
-    progress.id = "transferProgress";
-    const target = state.download.kind === "import" ? view : card;
-    target.append(
-      progress,
-      button(
-        state.download.kind === "import" ? "Cancel import" : "Cancel download",
-        () => action(() => call("download_cancel"), true),
-        state.download.status === "cancelling",
-      ),
-    );
-  } else if (!state.models.some((m) => m.id === catalog.sha256))
+  if (state.download && !results?.length) results = null;
+  const catalog = discovery(view);
+  if (catalog) {
+    const card = node("article");
     card.append(
-      button(
-        "Download",
-        () => action(() => call("model_download", { catalogId: catalog.id })),
-        pending,
-        "primary",
+      node("h3", "Verified download"),
+      node("b", catalog.name),
+      node(
+        "p",
+        [
+          catalog.repository,
+          catalog.quantization,
+          catalog.size && (catalog.size / 1e9).toFixed(2) + " GB",
+          catalog.license,
+          catalog.downloads != null &&
+            catalog.downloads + " repository downloads",
+        ]
+          .filter(Boolean)
+          .join(" · "),
       ),
+      node("small", "Revision " + catalog.revision),
+      node("small", "SHA-256 " + catalog.sha256),
     );
-  else card.append(node("small", "Saved on this Mac"));
-  view.append(card, node("h3", "On this Mac"));
+    if (state.download) {
+      const progress = node(
+        "p",
+        state.download.percent + "% · " + state.download.status,
+      );
+      progress.id = "transferProgress";
+      const target = state.download.kind === "import" ? view : card;
+      target.append(
+        progress,
+        button(
+          state.download.kind === "import"
+            ? "Cancel import"
+            : "Cancel download",
+          () => action(() => call("download_cancel"), true),
+          state.download.status === "cancelling",
+        ),
+      );
+    } else if (!state.models.some((m) => m.id === catalog.sha256))
+      card.append(
+        button(
+          "Download",
+          () => action(() => call("model_download", { catalogId: catalog.id })),
+          pending,
+          "primary",
+        ),
+      );
+    else card.append(node("small", "Saved on this Mac"));
+    view.append(card);
+  }
+  view.append(node("h3", "On this Mac"));
   for (const m of state.models) {
     const row = node("article");
     const selected = m.id === state.model?.id;
@@ -427,7 +615,7 @@ function api(view) {
     node("h2", "API sharing"),
     node(
       "p",
-      "Serve the loaded model to one request at a time. Remote conversations stay out of local chat.",
+      "Serve OpenAI chat or Anthropic Messages, one request at a time. Remote conversations stay out of local chat.",
     ),
   );
   if (sharing) {
@@ -562,6 +750,9 @@ function compare(view) {
               r.options.topK +
               " · Seed " +
               r.options.seed) +
+          " · Min-P " +
+          r.options.minP +
+          (r.options.jsonObject ? " · JSON" : "") +
           " · Repeat penalty " +
           r.options.repeatPenalty +
           " · Stop sequences " +
@@ -586,13 +777,17 @@ function render() {
       : "API request active"
     : "";
   $("stop").hidden = !state.busy;
+  $("saveProfile").disabled = pending;
+  $("deleteProfile").disabled = pending || !savedProfiles.has($("profile").value);
   $("apply").disabled = !m || state.busy || pending || !!sharing;
   describeLoad();
-  for (const b of document.querySelectorAll("[data-page]"))
+  for (const b of document.querySelectorAll("[data-page]")) {
     b.classList.toggle("current", b.dataset.page === page);
+    b.setAttribute("aria-current", b.dataset.page === page ? "page" : "false");
+  }
   const view = $("view");
   const saved = captureControls(view).filter((c) =>
-    ["address", "port", "composerText"].includes(c.id),
+    ["address", "port", "composerText", "modelQuery"].includes(c.id),
   );
   view.replaceChildren();
   ({ models, chat, api, compare })[page](view);
@@ -708,6 +903,10 @@ async function start() {
   });
   await refresh();
   if (state.models.length === 1) await restore(state.models[0].id).catch(fail);
+  showProfiles({}, "");
+  await call("profiles")
+    .then((values) => showProfiles(values, ""))
+    .catch(fail);
   const info = await call("api_probe");
   if (info.enabled) sharing = info;
   render();

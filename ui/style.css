@@ -204,3 +204,37 @@ summary {
 [hidden] {
   display: none !important;
 }
+#modelQuery {
+  flex: 1;
+  min-width: 0;
+}
+#pin-name,
+#profile {
+  width: auto;
+  max-width: 72%;
+}
+@media (max-width: 740px) {
+  header,
+  nav,
+  main {
+    display: flex;
+    flex-wrap: wrap;
+    height: auto;
+  }
+  header {
+    padding: 12px;
+  }
+  nav,
+  section,
+  aside {
+    width: 100%;
+  }
+  section,
+  aside {
+    overflow: visible;
+  }
+  nav h3,
+  nav hr {
+    display: none;
+  }
+}

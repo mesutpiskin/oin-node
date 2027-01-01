@@ -64,12 +64,8 @@ pub struct Backend {
     emit: Event,
     idle: Arc<Condvar>,
 }
-fn model_name(id: &str) -> &'static str {
-    if id == crate::acquisition::SHA256 {
-        "Qwen2.5 1.5B Instruct · Q4_K_M"
-    } else {
-        "Local GGUF"
-    }
+fn model_name(id: &str) -> String {
+    crate::catalog::label(id).unwrap_or_else(|| "Local GGUF".into())
 }
 
 impl Backend {
@@ -167,7 +163,7 @@ impl Backend {
         let cancel = {
             let mut s = self.state.lock().unwrap();
             Self::check(&s, expected)?;
-            if id != crate::acquisition::ID {
+            if crate::catalog::find(id).is_none() {
                 return Err(failure("UNAVAILABLE"));
             }
             if s.download.is_some() {
@@ -181,7 +177,7 @@ impl Backend {
             self.publish(&s);
             flag
         };
-        let result = crate::acquisition::download(&self.directory, &cancel, |percent| {
+        let result = crate::acquisition::download_by_id(id, &self.directory, &cancel, |percent| {
             let mut s = self.state.lock().unwrap();
             if Self::check(&s, expected).is_err() {
                 cancel.store(true, Ordering::SeqCst);
@@ -349,7 +345,7 @@ impl Backend {
                 "availableMemory":s.hardware["availableMemory"],"estimatedMemory":s.hardware["estimatedMemory"]});
             s.model = Some(Model {
                 id: id.into(),
-                name: model_name(id).into(),
+                name: model_name(id),
                 status: "loading",
             });
             self.publish(&s);
@@ -552,6 +548,22 @@ impl Backend {
                         6 => return Err(failure(f.error().code())),
                         _ => return Err(failure("ENGINE_CRASH")),
                     };
+                    // A grammar guarantees valid prefixes, not completion within the budget.
+                    // Release only a whole validated object, including for streaming callers.
+                    if sampling.json_object {
+                        match reason {
+                            None => continue,
+                            Some("cancelled") => pending.clear(),
+                            Some(_) => {
+                                if !matches!(
+                                    serde_json::from_slice::<Value>(&pending),
+                                    Ok(Value::Object(_))
+                                ) {
+                                    return Err(failure("INCOMPLETE_JSON"));
+                                }
+                            }
+                        }
+                    }
                     // Token boundaries are not necessarily UTF-8 boundaries.
                     let size = match std::str::from_utf8(&pending) {
                         Ok(_) => pending.len(),
@@ -565,7 +577,11 @@ impl Backend {
                         return Err(failure("STALE_SESSION"));
                     }
                     if !s.cancelled && (reason.is_none() || !text.is_empty()) {
-                        let sequence = count + u32::from(reason.is_some());
+                        let sequence = if sampling.json_object {
+                            1
+                        } else {
+                            count + u32::from(reason.is_some())
+                        };
                         s.session
                             .token(&ticket, sequence as u64)
                             .map_err(|_| failure("STALE_SESSION"))?;
@@ -574,7 +590,7 @@ impl Backend {
                         }
                         emit(
                             "chat:token",
-                            json!({"generation":expected,"requestId":ticket.request_id,"sequence":sequence,"text":text}),
+                            json!({"generation":expected,"requestId":ticket.request_id,"sequence":sequence,"text":text,"promptTokens":engine.prompt_tokens}),
                         );
                     }
                     if let Some(reason) = reason {
@@ -592,9 +608,10 @@ impl Backend {
                 result,
                 Ok(_)
                     | Err(Failure {
-                        code: "CONTEXT_LIMIT" | "INVALID_SETTINGS"
+                        code: "CONTEXT_LIMIT" | "INVALID_SETTINGS" | "INCOMPLETE_JSON"
                     })
             );
+            let stop_sequence = engine.stop_index.and_then(|i| sampling.stop.get(i));
             let peak = engine.peak_memory_bytes;
             if recoverable {
                 s.engine = Some(engine);
@@ -634,7 +651,7 @@ impl Backend {
             backend.publish(&s);
             emit(
                 "chat:done",
-                json!({"generation":expected,"requestId":ticket.request_id,"finishReason":finish,"error":error,"metrics":s.metrics,"promptTokens":prompt_tokens,"completionTokens":count}),
+                json!({"generation":expected,"requestId":ticket.request_id,"finishReason":finish,"stopSequence":stop_sequence,"error":error,"metrics":s.metrics,"promptTokens":prompt_tokens,"completionTokens":count}),
             );
             backend.idle.notify_all();
         });
@@ -684,5 +701,81 @@ impl Backend {
         s.metrics = json!({});
         s.hardware = json!({"maxContext":MAX_CONTEXT});
         self.publish(&s);
+    }
+}
+
+#[cfg(test)]
+mod structured_output {
+    use super::*;
+
+    #[test]
+    #[ignore = "requires LIC_TEST_MODEL (pinned Qwen GGUF) and LIC_TEST_HELPER"]
+    fn constrained_json_is_atomic_and_a_short_budget_is_recoverable() {
+        let id = crate::acquisition::SHA256;
+        let dir = std::env::temp_dir().join(format!("oin-json-{}", rand::random::<u64>()));
+        std::fs::create_dir(&dir).unwrap();
+        std::fs::hard_link(
+            std::env::var_os("LIC_TEST_MODEL").unwrap(),
+            dir.join(format!("{id}.gguf")),
+        )
+        .unwrap();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let backend = Backend::new(
+            dir.clone(),
+            std::env::var_os("LIC_TEST_HELPER").unwrap().into(),
+            Arc::new(move |name, value| {
+                if matches!(name, "chat:token" | "chat:done") {
+                    tx.send((name == "chat:done", value)).unwrap();
+                }
+            }),
+        );
+        let generation = backend.snapshot()["generation"].as_u64().unwrap();
+        let settings = LoadSettings {
+            backend: std::env::var("OIN_DEVICE").unwrap_or_else(|_| "CPU".into()),
+            ..Default::default()
+        };
+        backend.load_configured(generation, id, settings).unwrap();
+        let ask = |max_tokens| {
+            backend
+                .chat_configured(
+                    generation,
+                    format!("json-{max_tokens}"),
+                    id,
+                    vec![Message {
+                        role: "user".into(),
+                        content: r#"Reply with the JSON object {"answer":42}."#.into(),
+                    }],
+                    2048,
+                    Sampling {
+                        max_tokens,
+                        json_object: true,
+                        min_p: 0.1,
+                        temperature: 0.3,
+                        ..Default::default()
+                    },
+                    None,
+                )
+                .unwrap();
+        };
+        let receive = || rx.recv_timeout(Duration::from_secs(180)).unwrap();
+        ask(1);
+        let (done, event) = receive();
+        assert!(done);
+        assert_eq!(event["error"], "INCOMPLETE_JSON");
+        assert_eq!(backend.snapshot()["model"]["status"], "ready");
+        ask(64);
+        let (done, event) = receive();
+        assert!(!done, "{event}");
+        assert_eq!(event["sequence"], 1);
+        assert!(event["promptTokens"].as_u64().unwrap() > 0);
+        let value: Value = serde_json::from_str(event["text"].as_str().unwrap()).unwrap();
+        assert!(value.is_object());
+        let (done, result) = receive();
+        assert!(done);
+        assert_eq!(event["promptTokens"], result["promptTokens"]);
+        assert_eq!(result["metrics"]["sampling"]["jsonObject"], true);
+        assert!(result["error"].is_null());
+        backend.shutdown();
+        std::fs::remove_dir_all(dir).unwrap();
     }
 }

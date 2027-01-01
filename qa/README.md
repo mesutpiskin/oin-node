@@ -60,3 +60,17 @@ With the absolute model and helper paths set as above, run the offline checks. T
 ```sh
 cargo test --locked --manifest-path native/Cargo.toml --test model_management -- --ignored --skip cancel_in_progress_publisher_download --test-threads=1
 ```
+
+## Additional acceptance checks
+
+Use the [pilot prerequisites](../CONTRIBUTING.md) with absolute paths. Run one check at a time on memory-constrained Macs.
+
+```sh
+OIN_DEVICE=Metal python3 -B qa/check_messages.py --driver native/target/debug/examples/pilot
+OIN_DEVICE=Metal python3 -B qa/check_privacy.py
+OIN_DEVICE=Metal cargo test --locked --manifest-path native/Cargo.toml --lib constrained_json -- --ignored
+```
+
+The privacy probe samples sockets with lsof, checks the pilot's stderr and isolated non-model files for synthetic markers and briefly pauses only its own helper. Short-lived connections may escape sampling. The probe does not inspect the WebView, unified logs or OS power transitions.
+
+For desktop acceptance on a test Mac, use keyboard navigation to select a model and a quantization, load, save and restore a profile, send and cancel a message, then stop sharing. Repeat at 200% zoom with VoiceOver, checking focus, labels and status announcements. With a test model loaded and sharing off, sleep and wake the Mac, then verify a fresh answer or explicit recovery followed by a successful reload. Record chip, OS, revision and outcomes without session data. A second Mac is required for physical pairing and clean installation acceptance.

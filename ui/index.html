@@ -31,6 +31,15 @@
           <h2>Settings</h2>
           <button id="reset">Reset</button>
         </div>
+        <label
+          >Profile<select id="profile">
+            <option value="">Custom</option>
+          </select></label
+        >
+        <div class="row">
+          <button id="saveProfile">Save as…</button
+          ><button id="deleteProfile" disabled>Delete</button>
+        </div>
         <form id="load">
           <h3>Model loading</h3>
           <label
@@ -102,6 +111,21 @@
           <details>
             <summary>More settings</summary>
             <label
+              >Min-P<input
+                id="minP"
+                type="number"
+                min="0"
+                max="1"
+                step="0.01"
+                required
+            /></label>
+            <label
+              >Output format<select id="jsonObject">
+                <option value="false">Text</option>
+                <option value="true">JSON</option>
+              </select></label
+            >
+            <label
               >Seed<input
                 id="seed"
                 type="number"
@@ -134,12 +158,38 @@
         </form>
       </aside>
     </main>
+    <dialog id="profileDialog" aria-labelledby="profileTitle">
+      <form method="dialog">
+        <h2 id="profileTitle">Save profile</h2>
+        <label
+          >Name<input
+            required
+            id="profileName"
+            maxlength="32"
+            pattern=".*[^ ].*"
+        /></label>
+        <p>
+          Includes loading and sampling settings. Prompts and stop sequences
+          stay private.
+        </p>
+        <button value="cancel" formnovalidate>Cancel</button>
+        <button class="primary" value="save">Save profile</button>
+      </form>
+    </dialog>
+    <dialog id="removeProfile" aria-labelledby="removeTitle">
+      <form method="dialog">
+        <h2 id="removeTitle">Delete profile?</h2>
+        <p id="removeName"></p>
+        <button value="cancel">Cancel</button>
+        <button value="remove" class="primary">Delete profile</button>
+      </form>
+    </dialog>
     <dialog id="confirm">
       <form method="dialog">
         <h2>Import local GGUF?</h2>
         <p>
-          Use a trusted source. Only Qwen2.5 Instruct with ChatML is tested. A
-          file hash alone cannot establish trust.
+          Use a trusted source. Choose a supported ChatML model. A file hash
+          alone cannot establish trust.
         </p>
         <button value="cancel">Cancel</button
         ><button class="primary" value="accept">Import copy</button>

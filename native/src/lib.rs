@@ -4,6 +4,7 @@ pub mod api;
 #[cfg(unix)]
 pub mod backend;
 pub mod capacity;
+pub mod catalog;
 pub mod engine;
 pub mod preferences;
 pub mod registry;

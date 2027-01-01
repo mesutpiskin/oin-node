@@ -60,6 +60,8 @@ pub struct Sampling {
     pub max_tokens: u32,
     pub temperature: f32,
     pub top_p: f32,
+    pub min_p: f32,
+    pub json_object: bool,
     pub top_k: u32,
     pub seed: u32,
     pub repeat_penalty: f32,
@@ -72,6 +74,8 @@ impl Default for Sampling {
             max_tokens: 64,
             temperature: 0.,
             top_p: 0.95,
+            min_p: 0.,
+            json_object: false,
             top_k: 40,
             seed: 42,
             repeat_penalty: 1.,
@@ -86,6 +90,8 @@ impl Sampling {
             && (0.0..=2.0).contains(&self.temperature)
             && self.top_p > 0.0
             && self.top_p <= 1.0
+            && (0.0..=1.0).contains(&self.min_p)
+            && (!self.json_object || self.stop.is_empty())
             && self.top_k <= 200
             && self.seed != u32::MAX
             && (0.1..=2.0).contains(&self.repeat_penalty)
@@ -175,6 +181,8 @@ pub struct Engine {
     child: Arc<Mutex<Child>>,
     pub loaded: Loaded,
     pub peak_memory_bytes: Option<u64>,
+    pub(crate) prompt_tokens: Option<u32>,
+    pub(crate) stop_index: Option<usize>,
     input: ChildStdin,
     output: Receiver<Result<Frame, EngineError>>,
     generation: u64,
@@ -304,6 +312,8 @@ impl Engine {
         let mut engine = Self {
             child: Arc::new(Mutex::new(child)),
             peak_memory_bytes: None,
+            prompt_tokens: None,
+            stop_index: None,
             loaded: Loaded {
                 backend: String::new(),
                 device: String::new(),
@@ -382,6 +392,14 @@ impl Engine {
         .into_iter()
         .flat_map(u32::to_le_bytes)
         .collect();
+        // Separate opcode keeps an old helper from interpreting flags as prompt bytes.
+        let extended = sampling.min_p != 0. || sampling.json_object;
+        if extended {
+            payload.extend(sampling.min_p.to_le_bytes());
+            payload.extend(u32::from(sampling.json_object).to_le_bytes());
+        }
+        self.prompt_tokens = None;
+        self.stop_index = None;
         for marker in &sampling.stop {
             payload.extend((marker.len() as u32).to_le_bytes());
             payload.extend(marker.as_bytes());
@@ -396,7 +414,7 @@ impl Engine {
         // Pipe writes run on this owner thread; UI must use a worker and enforce
         // its command deadline by terminating the helper, never block WebView.
         Frame {
-            op: 3,
+            op: if extended { 9 } else { 3 },
             generation: self.generation,
             request,
             sequence: 0,
@@ -406,7 +424,28 @@ impl Engine {
     }
     pub fn next(&mut self, timeout: Duration) -> Result<Frame, EngineError> {
         let start = std::time::Instant::now();
-        let report = self.receive(timeout)?;
+        let mut report = self.receive(timeout)?;
+        if report.op == 8 {
+            let count = u32::from_le_bytes(
+                report
+                    .payload
+                    .try_into()
+                    .map_err(|_| EngineError::InvalidFrame)?,
+            );
+            if report.request == 0
+                || report.sequence != 0
+                || self.prompt_tokens.is_some()
+                || !(1..=self.loaded.context).contains(&count)
+            {
+                return Err(EngineError::InvalidFrame);
+            }
+            self.prompt_tokens = Some(count);
+            let request = report.request;
+            report = self.receive(timeout.saturating_sub(start.elapsed()))?;
+            if report.request != request || report.op == 8 {
+                return Err(EngineError::InvalidFrame);
+            }
+        }
         if report.op != 7 {
             return Ok(report);
         }
@@ -433,7 +472,7 @@ impl Engine {
         if self.terminated.load(Ordering::SeqCst) {
             return Err(EngineError::Crashed);
         }
-        let f = self
+        let mut f = self
             .output
             .recv_timeout(timeout)
             .map_err(|_| EngineError::Timeout)??;
@@ -442,6 +481,11 @@ impl Engine {
         }
         if f.generation != self.generation {
             return Err(EngineError::InvalidFrame);
+        }
+        // Normalize a matched stop marker to the existing public "stop" reason.
+        if f.op == 5 && f.payload.len() >= 5 && (3..=6).contains(&f.payload[4]) {
+            self.stop_index = Some(usize::from(f.payload[4] - 3));
+            f.payload[4] = 1;
         }
         Ok(f)
     }
@@ -490,6 +534,9 @@ mod tests {
             json!({"maxTokens":2049}),
             json!({"topK":201}),
             json!({"topP":0.0}),
+            json!({"minP":-0.1}),
+            json!({"minP":1.1}),
+            json!({"jsonObject":true,"stop":["}"]}),
             json!({"temperature":2.1}),
             json!({"repeatPenalty":0.0}),
             json!({"seed":u32::MAX}),

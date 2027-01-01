@@ -70,9 +70,24 @@ struct request_control {
     }
 };
 
+// Fixed grammar only: callers cannot provide recursive rules or arbitrary code.
+// Restrict whitespace to avoid unbounded indentation and trailing blank lines.
+static constexpr char object_grammar[] = R"GBNF(
+root ::= object
+value ::= object | array | string | number | "true" | "false" | "null"
+object ::= "{" ws (string ws ":" ws value (ws "," ws string ws ":" ws value)* ws)? "}"
+array ::= "[" ws (value (ws "," ws value)* ws)? "]"
+string ::= "\"" ([^"\\\x00-\x1F] | "\\" (["\\/bfnrt] | "u" [0-9a-fA-F]{4}))* "\""
+number ::= "-"? ("0" | [1-9] [0-9]*) ("." [0-9]+)? ([eE] [+-]? [0-9]+)?
+ws ::= [ \t\n\r]{0,12}
+)GBNF";
+
 struct sampling {
     uint32_t maximum, top_k, seed;
     float temperature, top_p, repeat;
+    float min_p = 0;
+    bool json_object = false;
+    uint8_t stop_code = 1;
     std::vector<std::string> markers;
 
     bool parse(const frame &f, uint32_t &offset) {
@@ -89,6 +104,14 @@ struct sampling {
               top_p > 0 && top_p <= 1 && top_k <= 200 && seed != UINT32_MAX &&
               repeat >= 0.1f && repeat <= 2 && count <= 4)) return false;
         offset = 28;
+        if (f.op == 9) {
+            if (f.size < 36) return false;
+            memcpy(&min_p, p + 28, 4);
+            uint32_t format = read32(p + 32);
+            if (!(min_p >= 0 && min_p <= 1) || format > 1 || (format && count)) return false;
+            json_object = format == 1;
+            offset = 36;
+        }
         while (count--) {
             if (offset + 4 > f.size) return false;
             uint32_t n = read32(p + offset);
@@ -102,6 +125,14 @@ struct sampling {
 
     llama_sampler *chain(const llama_vocab *vocab) const {
         auto *s = llama_sampler_chain_init(llama_sampler_chain_default_params());
+        if (json_object) {
+            auto *grammar = llama_sampler_init_grammar(vocab, object_grammar, "root");
+            if (!grammar) {
+                llama_sampler_free(s);
+                return nullptr;
+            }
+            llama_sampler_chain_add(s, grammar);
+        }
         if (repeat != 1.0f)
             llama_sampler_chain_add(s, llama_sampler_init_penalties(llama_vocab_n_tokens(vocab), 64, repeat, 0, 0));
         if (temperature == 0) {
@@ -109,6 +140,7 @@ struct sampling {
         } else {
             if (top_k) llama_sampler_chain_add(s, llama_sampler_init_top_k(top_k));
             llama_sampler_chain_add(s, llama_sampler_init_top_p(top_p, 1));
+            if (min_p > 0) llama_sampler_chain_add(s, llama_sampler_init_min_p(min_p, 1));
             llama_sampler_chain_add(s, llama_sampler_init_temp(temperature));
             llama_sampler_chain_add(s, llama_sampler_init_dist(seed));
         }
@@ -116,9 +148,15 @@ struct sampling {
     }
 
     // Withhold only the suffix that could still become a stop marker.
-    size_t publishable(const std::string &bytes, bool &stop) const {
+    size_t publishable(const std::string &bytes, bool &stop) {
         size_t first = std::string::npos;
-        for (const auto &marker : markers) first = std::min(first, bytes.find(marker));
+        for (size_t i = 0; i < markers.size(); ++i) {
+            size_t pos = bytes.find(markers[i]);
+            if (pos < first) {
+                first = pos;
+                stop_code = uint8_t(3 + i);
+            }
+        }
         if (first != std::string::npos) {
             stop = true;
             return first;
@@ -154,6 +192,10 @@ static bool generate(const frame &f, llama_context *ctx, const llama_vocab *voca
             return error(f, "ENGINE_CRASH");
     }
     std::unique_ptr<llama_sampler, decltype(&llama_sampler_free)> sampler(settings.chain(vocab), llama_sampler_free);
+    if (!sampler) return error(f, "INVALID_SETTINGS");
+    unsigned char usage[4];
+    write32(usage, count);
+    if (!send(f, 8, 0, reinterpret_cast<const char *>(usage), sizeof(usage))) return false;
     uint32_t sequence = 0;
     bool stop = false;
     std::string pending;
@@ -180,7 +222,7 @@ static bool generate(const frame &f, llama_context *ctx, const llama_vocab *voca
     // A partial stop prefix at natural completion is ordinary text.
     unsigned char done[5];
     write32(done, count);
-    done[4] = control.cancelled() ? 2 : (stop ? 1 : 0);
+    done[4] = control.cancelled() ? 2 : (stop ? settings.stop_code : 0);
     std::string payload(reinterpret_cast<char *>(done), sizeof(done));
     if (!control.interrupted) payload += pending;
     return send(f, 5, sequence, payload.data(), payload.size());
@@ -225,7 +267,8 @@ int main() {
         return llama_tokenize(vocab, text, strlen(text), &token, 1, false, true) == 1 &&
                llama_vocab_is_control(vocab, token);
     };
-    if (strcmp(architecture, "qwen2") || !marker("<|im_start|>", beginning) ||
+    if ((strcmp(architecture, "qwen2") && strcmp(architecture, "llama")) ||
+        !marker("<|im_start|>", beginning) ||
         !marker("<|im_end|>", ending) || beginning == ending || !llama_vocab_is_eog(vocab, ending)) {
         error(f, "UNSUPPORTED_MODEL");
         return 3;
@@ -256,7 +299,7 @@ int main() {
         layers ? ggml_backend_dev_name(devices[0]) : "CPU");
     bool okay = n > 0 && size_t(n) < sizeof(ready) && send(f, 2, 0, ready, n);
     while (okay && receive(f)) {
-        if (f.op != 3 || f.generation != generation || f.sequence || f.request == 0) break;
+        if ((f.op != 3 && f.op != 9) || f.generation != generation || f.sequence || f.request == 0) break;
         okay = generate(f, ctx, vocab, context);
     }
     llama_free(ctx);

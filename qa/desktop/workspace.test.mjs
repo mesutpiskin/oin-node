@@ -3,10 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { JSDOM } from "jsdom";
-const ui = new URL(
-  "../../ui/",
-  import.meta.url,
-);
+const ui = new URL("../../ui/", import.meta.url);
 const dom = new JSDOM(readFileSync(new URL("index.html", ui), "utf8"));
 globalThis.window = dom.window;
 globalThis.document = window.document;
@@ -25,6 +22,7 @@ let state = {
 const events = {},
   calls = [];
 let release;
+const profiles = {};
 function publish(change) {
   state = { ...state, ...change, revision: state.revision + 1 };
   events["client:state"](state);
@@ -37,6 +35,12 @@ window.__TAURI__ = {
       switch (n) {
         case "client_snapshot":
           return state;
+        case "profiles":
+          if (a.values) profiles[a.name] = a.values;
+          else if (a.name) delete profiles[a.name];
+          return profiles;
+        case "catalog_search":
+          return state.catalog.filter((m) => m.name.includes(a.query));
         case "api_probe":
           return { enabled: false };
         case "model_preferences":
@@ -184,4 +188,65 @@ test("desktop workflow with simulated IPC", async (t) => {
       assert.equal(document.querySelectorAll(".message").length, 0);
     },
   );
+});
+
+test("profile changes restore settings without storing private fields", async () => {
+  $("profile").value = "Fast";
+  $("profile").onchange();
+  assert.equal($("temperature").value, "0");
+  $("profile").value = "Quality";
+  $("profile").onchange();
+  assert.equal($("context").value, "4096");
+  $("jsonObject").value = "true";
+  $("minP").value = "0.05";
+  $("stops").value = "private stop";
+  $("sampling").oninput();
+  assert.ok($("stops").validationMessage);
+  $("stops").value = "";
+  $("system").value = "private system";
+  $("profileName").value = "My JSON";
+  $("profileDialog").returnValue = "save";
+  $("profileDialog").onclose();
+  await flush();
+  assert.doesNotMatch(JSON.stringify(profiles), /private/);
+  $("reset").click();
+  $("profile").value = "My JSON";
+  $("profile").onchange();
+  assert.equal($("jsonObject").value, "true");
+  assert.equal($("minP").value, "0.05");
+  $("removeProfile").showModal = () => {
+    $("removeProfile").returnValue = "remove";
+    $("removeProfile").onclose();
+  };
+  $("deleteProfile").click();
+  await flush();
+  assert.deepEqual(profiles, {});
+});
+test("model search, quantization selection and download target", async () => {
+  publish({
+    catalog: ["Q4", "Q8"].map((q) => ({
+      id: q,
+      name: "Example",
+      quantization: q,
+      sha256: q,
+    })),
+  });
+  await click("Models");
+  $("modelQuery").value = "Example";
+  $("modelQuery").oninput();
+  await click("Search");
+  $("pin-quantization").value = "Q8";
+  $("pin-quantization").onchange();
+  await click("Download");
+  assert.equal(
+    calls.filter(([n]) => n === "model_download").at(-1)[1].catalogId,
+    "Q8",
+  );
+  await click("Cancel download");
+  $("modelQuery").value = "Missing";
+  $("modelQuery").oninput();
+  await click("Search");
+  assert.match($("view").textContent, /No compatible models/);
+  await click("All");
+  assert.equal($("modelQuery").value, "");
 });

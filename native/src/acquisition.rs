@@ -11,7 +11,7 @@ pub const SIZE: u64 = 1117320736;
 pub const REVISION: &str = "91cad51170dc346986eccefdc2dd33a9da36ead9";
 pub const URL:&str="https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/91cad51170dc346986eccefdc2dd33a9da36ead9/qwen2.5-1.5b-instruct-q4_k_m.gguf";
 pub fn catalog() -> serde_json::Value {
-    serde_json::json!([{"id":ID,"name":"Qwen2.5 1.5B Instruct","source":"Hugging Face","publisher":"Qwen","revision":REVISION,"license":"Apache-2.0","size":SIZE,"quantization":"Q4_K_M","sha256":SHA256}])
+    crate::catalog::offline()
 }
 fn permitted(url: &reqwest::Url) -> bool {
     url.scheme() == "https"
@@ -35,8 +35,18 @@ fn permitted(url: &reqwest::Url) -> bool {
 pub fn download(
     directory: &Path,
     cancel: &AtomicBool,
+    progress: impl FnMut(u64),
+) -> Result<StagedModel, &'static str> {
+    download_by_id(ID, directory, cancel, progress)
+}
+
+pub fn download_by_id(
+    id: &str,
+    directory: &Path,
+    cancel: &AtomicBool,
     mut progress: impl FnMut(u64),
 ) -> Result<StagedModel, &'static str> {
+    let model = crate::catalog::find(id).ok_or("UNAVAILABLE")?;
     let (temporary, mut file) = registry::Temporary::create(directory).map_err(|e| e.code())?;
     if cancel.load(Ordering::SeqCst) {
         return Err("CANCELLED");
@@ -47,7 +57,7 @@ pub fn download(
         .map_err(|_| "UNAVAILABLE")?;
     runtime.block_on(async {
         tokio::select! {
-            result = transfer(&mut file, cancel, &mut progress) => result,
+            result = transfer(model, &mut file, cancel, &mut progress) => result,
             _ = async {
                 while !cancel.load(Ordering::SeqCst) {
                     tokio::time::sleep(Duration::from_millis(100)).await;
@@ -59,11 +69,12 @@ pub fn download(
         .map_err(|e| registry::ImportError::from(e).code())?;
     drop(file);
     temporary
-        .verify(SHA256, || cancel.load(Ordering::SeqCst))
+        .verify(model.sha256, || cancel.load(Ordering::SeqCst))
         .map_err(|e| e.code())
 }
 
 async fn transfer(
+    model: &crate::catalog::Model,
     file: &mut impl Write,
     cancel: &AtomicBool,
     progress: &mut impl FnMut(u64),
@@ -86,12 +97,16 @@ async fn transfer(
     if cancel.load(Ordering::SeqCst) {
         return Err("CANCELLED");
     }
-    let mut response = client.get(URL).send().await.map_err(|_| "UNAVAILABLE")?;
+    let mut response = client
+        .get(model.url())
+        .send()
+        .await
+        .map_err(|_| "UNAVAILABLE")?;
     if response.status() != reqwest::StatusCode::OK || !permitted(response.url()) {
         return Err("UNAVAILABLE");
     }
 
-    if response.content_length().is_some_and(|n| n != SIZE) {
+    if response.content_length().is_some_and(|n| n != model.size) {
         return Err("HASH_MISMATCH");
     }
     let mut total = 0u64;
@@ -105,17 +120,17 @@ async fn transfer(
         };
         let n = buffer.len();
         total += n as u64;
-        if total > SIZE {
+        if total > model.size {
             return Err("HASH_MISMATCH");
         }
         write_chunk(file, &buffer)?;
-        let percent = total * 100 / SIZE;
+        let percent = total * 100 / model.size;
         if percent != last_percent {
             progress(percent);
             last_percent = percent;
         }
     }
-    if total != SIZE {
+    if total != model.size {
         return Err("HASH_MISMATCH");
     }
     Ok(())

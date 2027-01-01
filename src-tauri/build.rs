@@ -3,6 +3,8 @@ fn main() {
         tauri_build::AppManifest::new().commands(&[
             "client_snapshot",
             "model_preferences",
+            "profiles",
+            "catalog_search",
             "model_pick",
             "model_import",
             "model_load",
