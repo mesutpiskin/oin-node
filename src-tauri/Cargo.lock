@@ -2043,6 +2043,7 @@ version = "0.1.0"
 dependencies = [
  "async-stream",
  "axum",
+ "cc",
  "hyper",
  "hyper-util",
  "libc",

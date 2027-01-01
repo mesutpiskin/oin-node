@@ -9,3 +9,4 @@ pub mod engine;
 pub mod preferences;
 pub mod registry;
 pub mod session;
+pub mod telemetry;

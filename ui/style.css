@@ -238,3 +238,6 @@ summary {
     display: none;
   }
 }
+#activity {
+  white-space: pre-line;
+}

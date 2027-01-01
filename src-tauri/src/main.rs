@@ -236,6 +236,12 @@ async fn catalog_search(
         .await
         .map_err(|code| Failure { code })
 }
+#[tauri::command]
+async fn system_metrics() -> Reply<Value> {
+    tauri::async_runtime::spawn_blocking(local_inference_core::telemetry::sample)
+        .await
+        .map_err(|_| unavailable())
+}
 fn main() {
     let app = tauri::Builder::default()
         .setup(|app| {
@@ -277,6 +283,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             client_snapshot,
+            system_metrics,
             model_preferences,
             profiles,
             catalog_search,

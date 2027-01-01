@@ -1,3 +1,4 @@
+import { monitor } from "./monitor.mjs";
 import { help, stopError, metricText, peakMemory } from "./settings.mjs";
 import {
   initial,
@@ -763,6 +764,15 @@ function compare(view) {
     view.append(card);
   }
 }
+let metricsText = "";
+function describeActivity() {
+  const running = state.busy
+    ? state.source === "local"
+      ? "Generating locally"
+      : "API request active"
+    : "";
+  $("activity").textContent = [running, metricsText].filter(Boolean).join("\n");
+}
 function render() {
   const m = state.model,
     h = state.hardware;
@@ -771,14 +781,11 @@ function render() {
     : "No model loaded";
   $("status").textContent =
     (h.backend || "Idle") + "　·　" + (sharing ? "API on" : "API off");
-  $("activity").textContent = state.busy
-    ? state.source === "local"
-      ? "Generating locally"
-      : "API request active"
-    : "";
+  describeActivity();
   $("stop").hidden = !state.busy;
   $("saveProfile").disabled = pending;
-  $("deleteProfile").disabled = pending || !savedProfiles.has($("profile").value);
+  $("deleteProfile").disabled =
+    pending || !savedProfiles.has($("profile").value);
   $("apply").disabled = !m || state.busy || pending || !!sharing;
   describeLoad();
   for (const b of document.querySelectorAll("[data-page]")) {
@@ -909,6 +916,10 @@ async function start() {
     .catch(fail);
   const info = await call("api_probe");
   if (info.enabled) sharing = info;
+  monitor(bridge, (text) => {
+    metricsText = text;
+    describeActivity();
+  });
   render();
 }
 start().catch(fail);

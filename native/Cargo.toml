@@ -29,3 +29,6 @@ opt-level = 3
 [profile.test.package.sha2]
 opt-level = 3
 
+
+[build-dependencies]
+cc = "1"

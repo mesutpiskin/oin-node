@@ -54,3 +54,9 @@ bash scripts/verify-macos-package.sh dist/macos-arm64/OIN-Node-macos-arm64.zip
 ## How it works
 
 The [desktop UI](ui/) sends commands to the [Tauri application](src-tauri/). The [Rust core](native/) manages models, generation and API sessions. It delegates inference to a separate [llama.cpp helper](engine/README.md). The [QA tools](qa/README.md) exercise the client through its public API.
+
+## Mac resource readings
+
+The existing session summary refreshes about every three seconds while visible. GPU utilization covers the whole Mac. Available RAM is an estimate from free and inactive pages compared with physical memory. Compare this with peak helper RSS for the model process. Thermal is the macOS pressure level (Nominal, Fair, Serious or Critical), without a chip temperature in degrees.
+
+On supported laptops running on battery, discharge power is voltage times current. Energy in Wh integrates adjacent visible samples during this app session. Missing readings and gaps over six seconds are excluded. Other applications and the display contribute to these values. A dash indicates unavailable data. Readings stay in memory and require no elevated access.
