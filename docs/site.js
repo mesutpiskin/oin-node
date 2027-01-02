@@ -134,10 +134,10 @@ const stages = {
     "The answer streams back to the app.",
   ],
   planned: [
-    "A client would submit a request to the network.",
-    "A router would select one authorized node with capacity.",
-    "Only the selected node would run the model.",
-    "The network would relay the answer to the client.",
+    "A client sends its key and model ID to the local gateway.",
+    "The gateway checks quota and selects one eligible provider.",
+    "Only the selected node runs the model.",
+    "The gateway returns the answer and records usage.",
   ],
 };
 const reduced = matchMedia("(prefers-reduced-motion: reduce)");

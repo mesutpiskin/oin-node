@@ -871,6 +871,15 @@ $("stop").onclick = () =>
   action(() => call("chat_cancel", { requestId: state.requestId }), true);
 async function start() {
   const listen = (name, fn) => bridge.event.listen(name, (e) => fn(e.payload));
+  await listen("api:refresh", async () => {
+    try {
+      const info = await call("api_probe");
+      if (!info.enabled) sharing = null;
+      await refresh();
+    } catch (error) {
+      fail(error);
+    }
+  });
   await listen("client:state", (v) => {
     const previous = state;
     state = snapshot(state, v);

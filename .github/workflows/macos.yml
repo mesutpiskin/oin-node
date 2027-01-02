@@ -17,6 +17,7 @@ jobs:
         shell: bash
     env:
       CARGO_TERM_COLOR: never
+      OIN_UPDATE_PUBLIC_KEY: ${{ vars.OIN_UPDATE_PUBLIC_KEY }}
       PACKAGE_BUILD: ${{ github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))) }}
 
     steps:
@@ -36,6 +37,7 @@ jobs:
 
       - name: Run frontend and Rust tests
         run: |
+          python3 -B -m unittest discover -s gateway
           mkdir -p dist/macos-arm64
           report=dist/macos-arm64/test-results.txt
           printf 'Source revision %s\nmacOS %s arm64, Rust %s, Node %s\n' \
@@ -96,6 +98,16 @@ jobs:
           python3 -B qa/check_messages.py --driver native/target/debug/examples/pilot \
             | tee -a dist/macos-arm64/test-results.txt
 
+          python3 -B qa/check_gateway.py --driver native/target/debug/examples/pilot \
+            | tee -a dist/macos-arm64/test-results.txt
+
+      - name: Sign the verified updater archive for version tags
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && env.OIN_UPDATE_PUBLIC_KEY != ''
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: bash scripts/sign-update.sh
+
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: env.PACKAGE_BUILD == 'true'
         with:
@@ -107,6 +119,9 @@ jobs:
             dist/macos-arm64/OIN-Node-macos-arm64.zip
             dist/macos-arm64/OIN-Node-macos-arm64.zip.sha256
             dist/macos-arm64/test-results.txt
+            dist/macos-arm64/latest.json
+            dist/macos-arm64/OIN-Node-macos-arm64.app.tar.gz
+            dist/macos-arm64/OIN-Node-macos-arm64.app.tar.gz.sig
 
   release:
     needs: build
@@ -125,7 +140,11 @@ jobs:
           gh run download "$GITHUB_RUN_ID" --name "OIN-Node-macos-arm64-$GITHUB_SHA"
           sha256sum --check OIN-Node-macos-arm64.zip.sha256
           grep -Fx "Source revision $GITHUB_SHA" test-results.txt
+          assets=(OIN-Node-macos-arm64.zip OIN-Node-macos-arm64.zip.sha256 test-results.txt)
+          if test -f latest.json; then
+            assets+=(latest.json OIN-Node-macos-arm64.app.tar.gz OIN-Node-macos-arm64.app.tar.gz.sig)
+          fi
           gh release create "$GITHUB_REF_NAME" --verify-tag --draft \
             --title "OIN Node $GITHUB_REF_NAME" \
             --notes "Apple Silicon, macOS 13.3 or later. Ad hoc signed and not notarized. Models download separately." \
-            OIN-Node-macos-arm64.zip OIN-Node-macos-arm64.zip.sha256 test-results.txt
+            "${assets[@]}"

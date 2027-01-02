@@ -46,3 +46,14 @@ Include the problem, the change and the checks you ran. Mark untested hardware e
 ## Release process
 
 Pushing a version tag such as `v0.1.0` triggers the macOS package and inference checks. When they pass, Actions creates a draft GitHub release with the tested ZIP, SHA-256 file and test report. Review the assets and release notes before publishing. Ordinary branch pushes and pull requests never create releases.
+
+## Signed macOS updates
+
+The menu bar offers release browsing by default. Automatic startup checks are opt-in and require a build with a trusted updater key. This signature is independent of Apple Developer ID signing and notarization. No release key ships in the repository.
+
+1. A maintainer generates an encrypted Tauri updater key outside the checkout using the pinned Tauri CLI signer. Keep the private key and password in a protected release environment. Back up the key before distributing a build.
+2. Set the Actions variable `OIN_UPDATE_PUBLIC_KEY` to the public key file contents and set repository secrets `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` for trusted version tags. Restrict who can push tags and modify release workflows. For a local build export only the public key.
+3. Match the tag to the version in `src-tauri/tauri.conf.json`. A tag build first tests the application ZIP. The signing step then produces a tarball, detached signature and latest.json for darwin-aarch64. A missing or mismatched key fails this step when a public key is configured.
+4. Check the draft, test an upgrade from the previous signed version on a test Mac and publish only after acceptance. The updater uses the latest published release. It requires a signed version, matching download path, user consent and an idle node with sharing off. Without a published signed feed the client cannot install updates.
+
+Run `cargo test --locked --manifest-path src-tauri/Cargo.toml` after preparing the helper. The local test checks update eligibility. Do not use production credentials in pull request jobs.

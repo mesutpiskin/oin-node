@@ -3,6 +3,7 @@
 compile_error!(
     "Windows inherited-handle transport is not implemented; do not claim Windows support."
 );
+mod desktop;
 use local_inference_core::backend::{Backend, Failure, Message};
 use local_inference_core::{
     api::Sharing,
@@ -244,6 +245,7 @@ async fn system_metrics() -> Reply<Value> {
 }
 fn main() {
     let app = tauri::Builder::default()
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
             let handle = app.handle().clone();
             let directory = app.path().app_data_dir()?.join("models");
@@ -270,15 +272,26 @@ fn main() {
                 url.scheme() == "tauri" || url.as_str().starts_with("http://tauri.localhost/")
             })
             .build()?;
+            desktop::setup(app)?;
             Ok(())
         })
         .on_window_event(|window, event| {
-            if matches!(event, tauri::WindowEvent::CloseRequested { .. }) {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                if window
+                    .state::<desktop::Session>()
+                    .stay
+                    .load(std::sync::atomic::Ordering::Acquire)
+                {
+                    api.prevent_close();
+                    let _ = window.hide();
+                    return;
+                }
                 let backend = window.state::<Backend>();
                 let _ = window
                     .state::<Sharing>()
                     .close(&backend, backend.snapshot()["generation"].as_u64().unwrap());
                 backend.shutdown();
+                window.app_handle().exit(0);
             }
         })
         .invoke_handler(tauri::generate_handler![
@@ -304,6 +317,9 @@ fn main() {
         .build(tauri::generate_context!())
         .expect("OIN Node setup failed");
     app.run(|handle, event| {
+        if matches!(event, tauri::RunEvent::Reopen { .. }) {
+            desktop::show(handle);
+        }
         if matches!(
             event,
             tauri::RunEvent::ExitRequested { .. } | tauri::RunEvent::Exit

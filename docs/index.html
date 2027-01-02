@@ -82,6 +82,8 @@
             <a href="#api">API quickstart</a><a href="#messages">Messages</a
             ><a href="#formats">JSON &amp; queues</a
             ><a href="#trouble">Troubleshooting</a> <b>Project</b
+            ><a href="#extensions">AI extensions</a
+            ><a href="#gateway">Local gateway</a
             ><a href="#vision">Vision &amp; mission</a>
           </nav>
         </aside>
@@ -98,7 +100,7 @@
             <p>
               <strong>OIN Node</strong> runs the model on the owner’s Mac.
               <strong>Open Inference Network</strong> is the wider project.
-              Compare today’s direct connection with the proposed network below.
+              Compare a direct connection with the optional local gateway below.
             </p>
             <figure class="flow" data-mode="direct">
               <div class="modes" role="group" aria-label="Connection type">
@@ -106,7 +108,7 @@
                   Today · Direct
                 </button>
                 <button data-view="planned" aria-pressed="false">
-                  Future · Network
+                  Local gateway
                 </button>
               </div>
               <svg
@@ -191,7 +193,7 @@
                   />
                   <circle cx="273" cy="118" r="6" fill="#dcff86" />
                   <text x="274" y="184">OIN Network</text>
-                  <text x="274" y="208" class="sub">Proposed router</text>
+                  <text x="274" y="208" class="sub">Local router</text>
                   <use href="#mac" x="469" y="51" />
                   <text x="469" y="113">Selected</text>
                   <use href="#mac" x="469" y="176" opacity=".5" />
@@ -264,14 +266,27 @@
             <div class="note">
               <strong>Current scope</strong>One Mac runs one active generation
               at a time. The private network pilot still needs physical
-              two-device acceptance. The
-              <a href="#vision">longer-term network</a> is a separate project
-              goal.
+              two-device acceptance. Try the
+              <a href="#gateway">loopback gateway</a> for local routing
+              experiments.
             </div>
           </section>
           <section id="installation">
             <div class="eyebrow">Get started / 02</div>
             <h2>Installation</h2>
+            <h3 id="portable">Windows and Linux</h3>
+            <p>
+              The
+              <a
+                href="https://github.com/mesutpiskin/oin-node/tree/main/portable"
+                >portable client</a
+              >
+              is a separate x64 application with local chat and a loopback API.
+              Download the matching package from the portable workflow and
+              verify its checksum. Extract the full folder before launching.
+              Start with CPU. The optional NVIDIA runtime needs a compatible GPU
+              and driver. Physical CUDA acceptance is pending.
+            </p>
             <h3 id="requirements">Check your Mac</h3>
             <p>
               Open Apple menu → <strong>About This Mac</strong>. Look for an
@@ -655,7 +670,22 @@ bash scripts/verify-macos-package.sh dist/macos-arm64/OIN-Node-macos-arm64.zip</
               Select <strong>Stop sharing</strong>. The listener closes and
               remote work ends. Local chat remains available. Restarting sharing
               issues new credentials. Replace the previous certificate for HTTPS
-              sessions. Closing the app window also ends sharing.
+              sessions. Closing the window stops sharing by default.
+            </p>
+            <h3 id="menubar">Run in the background</h3>
+            <p>
+              Open the macOS <strong>OIN</strong> menu. Hide window keeps the
+              app running. Enable <strong>Keep running on close</strong> for
+              this session to keep inference and sharing active after closing
+              the window. Reopen the app from the same menu. Choose
+              <strong>Stop sharing</strong> to revoke access while retaining the
+              model, or <strong>Quit OIN Node</strong> to shut down.
+            </p>
+            <p>
+              Standard builds offer View releases. When a maintainer public key
+              is configured, startup update checks are opt-in. Signed
+              installation requires confirmation and an idle node. Stop sharing,
+              finish transfers and unload the model first.
             </p>
           </section>
           <section id="api">
@@ -862,8 +892,149 @@ echo "$model"</code></pre>
               for sensitive issues.
             </p>
           </section>
+          <section id="extensions">
+            <div class="eyebrow">Local services / 12</div>
+            <h2>Tools, embeddings &amp; vision</h2>
+            <p>
+              These optional services run separately from the Mac desktop. Use a
+              terminal at the repository root on Apple Silicon or Linux x64.
+              Each mode uses its own verified files and serves one authenticated
+              loopback endpoint. Review the
+              <a
+                href="https://github.com/mesutpiskin/oin-node/tree/main/extensions"
+                >extension setup and model licenses</a
+              >
+              before downloading.
+            </p>
+            <h3 id="embed">Create an embedding</h3>
+            <p>
+              Fetch a pinned Nomic model and the runtime once. Then start the
+              server. Keep this terminal open.
+            </p>
+            <pre><code>python3 extensions/runner.py fetch --mode embeddings
+python3 extensions/runner.py serve --mode embeddings --port 8765</code></pre>
+            <p>
+              The server prints the path to a temporary token file. In a second
+              terminal, run this Python example and enter that path when
+              prompted. The example prints the vector length and keeps the
+              credential out of the command line.
+            </p>
+            <pre><code>python3 -c '
+import json, pathlib, urllib.request
+path = pathlib.Path(input("Token file path: ")).expanduser()
+request = urllib.request.Request(
+    "http://127.0.0.1:8765/v1/embeddings",
+    data=json.dumps({"model": "oin-embeddings",
+                     "input": "search_query: local inference"}).encode(),
+    headers={"Authorization": "Bearer " + path.read_text().strip(),
+             "Content-Type": "application/json"})
+with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(request) as result:
+    print(len(json.load(result)["data"][0]["embedding"]))'</code></pre>
+            <p>
+              Expect 768 numbers in each vector. Use the same model for
+              documents and queries. Stop the server with Control-C before
+              switching modes on the same port.
+            </p>
+            <h3 id="tools">Propose a tool call</h3>
+            <pre><code>python3 extensions/runner.py fetch --mode tools
+python3 -B extensions/smoke.py --mode tools</code></pre>
+            <p>
+              The example asks Qwen for a function name and arguments. The
+              extension returns a proposal. Your application must validate the
+              name, arguments and user permissions before executing anything.
+              Inspect the
+              <a
+                href="https://github.com/mesutpiskin/oin-node/blob/main/extensions/smoke.py"
+                >working requests</a
+              >
+              to build a client.
+            </p>
+            <h3 id="vision-input">Ask about an image</h3>
+            <pre><code>python3 extensions/runner.py fetch --mode vision
+python3 -B extensions/smoke.py --mode vision</code></pre>
+            <p>
+              The vision check uses generated red and blue test images. Run
+              <code>serve --mode vision</code> with the same runner to use
+              SmolVLM. Send text plus an inline PNG data URL to
+              <code>/v1/chat/completions</code> with model
+              <code>oin-vision</code>. Remote image URLs are unsupported. Use a
+              trusted, nonsensitive image.
+            </p>
+          </section>
+          <section id="gateway">
+            <div class="eyebrow">Local services / 13</div>
+            <h2>Run a local gateway</h2>
+            <p>
+              Use this optional service when multiple clients need independent
+              access keys or several owners offer compatible models. It listens
+              only on 127.0.0.1. The gateway handles prompts, so both the
+              gateway and the selected model host must be trusted.
+            </p>
+            <h3 id="register">Register an active node</h3>
+            <p>
+              Start <a href="#loopback">Mac sharing</a> on port 8443 with a
+              loaded model. Choose a new random admin secret independent of the
+              node token. In a macOS zsh terminal at the repository root, enter
+              it at the hidden prompt. The default ledger lasts for this process
+              only.
+            </p>
+            <pre><code>read -rs 'OIN_ADMIN_TOKEN?Gateway admin secret (32+ random characters): '
+echo
+OIN_ADMIN_TOKEN="$OIN_ADMIN_TOKEN" python3 -B gateway/server.py --port 8787</code></pre>
+            <p>
+              In a new terminal at the same directory, use the admin secret and
+              the Mac session token at their respective prompts. Never send the
+              admin secret to clients.
+            </p>
+            <pre><code>python3 gateway/manage.py --port 8787 register studio
+python3 gateway/manage.py --port 8787 issue research --quota 20 --key-file research.token
+python3 gateway/manage.py --port 8787 stats</code></pre>
+            <h3 id="keys">Manage client access</h3>
+            <p>
+              Save the returned client ID. Supply the key file privately to your
+              server process. Use its contents as the bearer credential at
+              <code>http://127.0.0.1:8787/v1</code>. List models, then try
+              <a href="#completions">chat completions</a>. Check
+              <code>GET /v1/usage</code> to read the account’s counters. The
+              quota is an absolute count of successful requests.
+            </p>
+            <pre><code>python3 gateway/manage.py --port 8787 quota CLIENT_ID --quota 30
+python3 gateway/manage.py --port 8787 rotate CLIENT_ID --key-file next.token
+python3 gateway/manage.py --port 8787 revoke CLIENT_ID
+python3 gateway/manage.py --port 8787 remove studio</code></pre>
+            <p>
+              Replace CLIENT_ID with the ID from issuance. Rotation invalidates
+              the previous key. Revocation blocks subsequent requests. Stop the
+              gateway with Control-C and stop sharing on the provider when
+              finished.
+            </p>
+            <h3 id="routing">Follow a routed request</h3>
+            <p>
+              Register each provider under a distinct name and endpoint. Private
+              IPv4 providers require verified HTTPS and their session
+              certificate. A request runs on one available provider matching the
+              requested model ID. The gateway prefers lower prices, then chooses
+              the least recently used eligible provider. It skips busy or
+              cooling providers and limits retries to explicit refusals before
+              output.
+            </p>
+            <h3 id="credits">Test volunteer and metered access</h3>
+            <p>
+              Volunteer nodes cost zero credits. Metered requests require a
+              balance and an explicit per-request limit such as
+              <code>X-OIN-Max-Credits: 2</code>. Test credits have no cash
+              value. The
+              <a
+                href="https://github.com/mesutpiskin/oin-node/tree/main/gateway"
+                >sandbox walkthrough</a
+              >
+              covers signed invoice events, duplicate delivery and persistent
+              SQLite accounting. No live payment processor, payout service or
+              public relay is active.
+            </p>
+          </section>
           <section id="vision">
-            <div class="eyebrow">Project / 12</div>
+            <div class="eyebrow">Project / 14</div>
             <h2>Vision &amp; mission</h2>
             <p><a href="#network-flow">Watch the request flow ↑</a></p>
             <h3 id="access">Make inference more accessible</h3>
@@ -883,9 +1054,9 @@ echo "$model"</code></pre>
             <h3 id="future">Where we want to go</h3>
             <p>
               In the future, volunteers and paid providers could offer capacity
-              to researchers, students and community projects. Routing across
-              providers, metering and payment are future work. Today OIN Node
-              runs directly on one Mac.
+              to researchers, students and community projects. The local gateway
+              demonstrates routing and metering. A hosted network with real
+              payments remains future work.
             </p>
             <a
               class="primary"

@@ -1,0 +1,26 @@
+name: Inference extensions
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  extensions:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Validate request limits and asset checks
+        run: python3 -B -m unittest discover -s extensions
+      - name: Run real models on loopback
+        if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+        run: |
+          for mode in embeddings vision tools; do
+            python3 -B extensions/runner.py fetch --mode "$mode"
+            python3 -B extensions/smoke.py --mode "$mode"
+          done
