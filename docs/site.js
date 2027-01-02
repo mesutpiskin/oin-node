@@ -133,11 +133,11 @@ const stages = {
     "The Mac generates text locally.",
     "The answer streams back to the app.",
   ],
-  planned: [
-    "A client sends its key and model ID to the local gateway.",
-    "The gateway checks quota and selects one eligible provider.",
-    "Only the selected node runs the model.",
-    "The gateway returns the answer and records usage.",
+  local: [
+    "An app on this Mac sends a prompt to 127.0.0.1.",
+    "OIN Node checks the session token on this Mac.",
+    "The loaded model generates text locally.",
+    "The answer streams back over loopback HTTP.",
   ],
 };
 const reduced = matchMedia("(prefers-reduced-motion: reduce)");
@@ -148,7 +148,7 @@ let running = !reduced.matches,
   frame;
 function draw() {
   const mode = flow.dataset.mode;
-  const path = select("#" + mode + "-path");
+  const path = select("#direct-path");
   const pos = elapsed / 10000;
   const step = pos < 0.22 ? 0 : pos < 0.44 ? 1 : pos < 0.6 ? 2 : 3;
   const progress = pos < 0.44 ? pos / 0.44 : pos < 0.6 ? 1 : (1 - pos) / 0.4;
@@ -182,6 +182,7 @@ play.onclick = () => {
 for (const b of flow.querySelectorAll("[data-view]"))
   b.onclick = () => {
     flow.dataset.mode = b.dataset.view;
+    select("#transport").textContent = b.dataset.view === "local" ? "HTTP" : "HTTPS";
     elapsed = 0;
     for (const other of flow.querySelectorAll("[data-view]"))
       other.setAttribute("aria-pressed", String(other === b));

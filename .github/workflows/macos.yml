@@ -37,7 +37,6 @@ jobs:
 
       - name: Run frontend and Rust tests
         run: |
-          python3 -B -m unittest discover -s gateway
           mkdir -p dist/macos-arm64
           report=dist/macos-arm64/test-results.txt
           printf 'Source revision %s\nmacOS %s arm64, Rust %s, Node %s\n' \
@@ -96,9 +95,6 @@ jobs:
             | tee -a dist/macos-arm64/test-results.txt
 
           python3 -B qa/check_messages.py --driver native/target/debug/examples/pilot \
-            | tee -a dist/macos-arm64/test-results.txt
-
-          python3 -B qa/check_gateway.py --driver native/target/debug/examples/pilot \
             | tee -a dist/macos-arm64/test-results.txt
 
       - name: Sign the verified updater archive for version tags

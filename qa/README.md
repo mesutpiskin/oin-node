@@ -74,14 +74,3 @@ OIN_DEVICE=Metal cargo test --locked --manifest-path native/Cargo.toml --lib con
 The privacy probe samples sockets with lsof, checks the pilot's stderr and isolated non-model files for synthetic markers and briefly pauses only its own helper. Short-lived connections may escape sampling. The probe does not inspect the WebView, unified logs or OS power transitions.
 
 For desktop acceptance on a test Mac, use keyboard navigation to select a model and a quantization, load, save and restore a profile, send and cancel a message, then stop sharing. Repeat at 200% zoom with VoiceOver, checking focus, labels and status announcements. With a test model loaded and sharing off, sleep and wake the Mac, then verify a fresh answer or explicit recovery followed by a successful reload. Record chip, OS, revision and outcomes without session data. A second Mac is required for physical pairing and clean installation acceptance.
-
-## Gateway integration
-
-After building the pilot and setting absolute helper and model paths, run:
-
-```sh
-python3 -B -m unittest discover -s gateway
-OIN_DEVICE=Metal python3 -B qa/check_gateway.py --driver native/target/debug/examples/pilot --providers 2
-```
-
-The test starts two independent local model processes. Use one provider on memory-constrained machines. It verifies separate admin, provider and consumer credentials, model selection, real token counts, quota enforcement, rotation, revocation, duplicate sandbox event handling and explicit credit limits. It uses an in-memory ledger. No money moves. Both processes share the same physical Mac.

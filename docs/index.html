@@ -83,7 +83,6 @@
             ><a href="#formats">JSON &amp; queues</a
             ><a href="#trouble">Troubleshooting</a> <b>Project</b
             ><a href="#extensions">AI extensions</a
-            ><a href="#gateway">Local gateway</a
             ><a href="#vision">Vision &amp; mission</a>
           </nav>
         </aside>
@@ -100,15 +99,15 @@
             <p>
               <strong>OIN Node</strong> runs the model on the owner’s Mac.
               <strong>Open Inference Network</strong> is the wider project.
-              Compare a direct connection with the optional local gateway below.
+              Compare a direct private HTTPS connection with a local app on the same Mac.
             </p>
             <figure class="flow" data-mode="direct">
               <div class="modes" role="group" aria-label="Connection type">
                 <button data-view="direct" aria-pressed="true">
-                  Today · Direct
+                  Private HTTPS
                 </button>
-                <button data-view="planned" aria-pressed="false">
-                  Local gateway
+                <button data-view="local" aria-pressed="false">
+                  Same Mac
                 </button>
               </div>
               <svg
@@ -150,7 +149,7 @@
                 <g class="direct">
                   <path id="direct-path" class="wire" d="M102 118H448" />
                   <text x="280" y="43">OIN Node</text>
-                  <text x="178" y="97" class="sub">HTTPS</text>
+                  <text id="transport" x="178" y="97" class="sub">HTTPS</text>
                   <text x="383" y="97" class="sub">Local</text>
                   <g transform="translate(280 118)">
                     <use href="#mac" />
@@ -173,31 +172,6 @@
                   <text x="489" y="186">Model</text>
                   <text x="280" y="205" class="sub">Owner’s Mac</text>
                   <path d="M227 186h105" stroke="#709e84" />
-                </g>
-                <g class="planned">
-                  <path
-                    class="wire idle"
-                    d="M274 118C370 118 345 188 430 188"
-                  />
-                  <path
-                    id="planned-path"
-                    class="wire"
-                    d="M102 118H274C370 118 345 58 430 58"
-                  />
-                  <circle cx="274" cy="118" r="39" fill="#125944" />
-                  <path
-                    d="M251 118l22-20 20 20-20 20Z"
-                    fill="none"
-                    stroke="#dcff86"
-                    stroke-width="3"
-                  />
-                  <circle cx="273" cy="118" r="6" fill="#dcff86" />
-                  <text x="274" y="184">OIN Network</text>
-                  <text x="274" y="208" class="sub">Local router</text>
-                  <use href="#mac" x="469" y="51" />
-                  <text x="469" y="113">Selected</text>
-                  <use href="#mac" x="469" y="176" opacity=".5" />
-                  <text x="469" y="238" class="sub">Other node</text>
                 </g>
                 <rect
                   x="24"
@@ -266,9 +240,7 @@
             <div class="note">
               <strong>Current scope</strong>One Mac runs one active generation
               at a time. The private network pilot still needs physical
-              two-device acceptance. Try the
-              <a href="#gateway">loopback gateway</a> for local routing
-              experiments.
+              two-device acceptance.
             </div>
           </section>
           <section id="installation">
@@ -961,80 +933,8 @@ python3 -B extensions/smoke.py --mode vision</code></pre>
               trusted, nonsensitive image.
             </p>
           </section>
-          <section id="gateway">
-            <div class="eyebrow">Local services / 13</div>
-            <h2>Run a local gateway</h2>
-            <p>
-              Use this optional service when multiple clients need independent
-              access keys or several owners offer compatible models. It listens
-              only on 127.0.0.1. The gateway handles prompts, so both the
-              gateway and the selected model host must be trusted.
-            </p>
-            <h3 id="register">Register an active node</h3>
-            <p>
-              Start <a href="#loopback">Mac sharing</a> on port 8443 with a
-              loaded model. Choose a new random admin secret independent of the
-              node token. In a macOS zsh terminal at the repository root, enter
-              it at the hidden prompt. The default ledger lasts for this process
-              only.
-            </p>
-            <pre><code>read -rs 'OIN_ADMIN_TOKEN?Gateway admin secret (32+ random characters): '
-echo
-OIN_ADMIN_TOKEN="$OIN_ADMIN_TOKEN" python3 -B gateway/server.py --port 8787</code></pre>
-            <p>
-              In a new terminal at the same directory, use the admin secret and
-              the Mac session token at their respective prompts. Never send the
-              admin secret to clients.
-            </p>
-            <pre><code>python3 gateway/manage.py --port 8787 register studio
-python3 gateway/manage.py --port 8787 issue research --quota 20 --key-file research.token
-python3 gateway/manage.py --port 8787 stats</code></pre>
-            <h3 id="keys">Manage client access</h3>
-            <p>
-              Save the returned client ID. Supply the key file privately to your
-              server process. Use its contents as the bearer credential at
-              <code>http://127.0.0.1:8787/v1</code>. List models, then try
-              <a href="#completions">chat completions</a>. Check
-              <code>GET /v1/usage</code> to read the account’s counters. The
-              quota is an absolute count of successful requests.
-            </p>
-            <pre><code>python3 gateway/manage.py --port 8787 quota CLIENT_ID --quota 30
-python3 gateway/manage.py --port 8787 rotate CLIENT_ID --key-file next.token
-python3 gateway/manage.py --port 8787 revoke CLIENT_ID
-python3 gateway/manage.py --port 8787 remove studio</code></pre>
-            <p>
-              Replace CLIENT_ID with the ID from issuance. Rotation invalidates
-              the previous key. Revocation blocks subsequent requests. Stop the
-              gateway with Control-C and stop sharing on the provider when
-              finished.
-            </p>
-            <h3 id="routing">Follow a routed request</h3>
-            <p>
-              Register each provider under a distinct name and endpoint. Private
-              IPv4 providers require verified HTTPS and their session
-              certificate. A request runs on one available provider matching the
-              requested model ID. The gateway prefers lower prices, then chooses
-              the least recently used eligible provider. It skips busy or
-              cooling providers and limits retries to explicit refusals before
-              output.
-            </p>
-            <h3 id="credits">Test volunteer and metered access</h3>
-            <p>
-              Volunteer nodes cost zero credits. Metered requests require a
-              balance and an explicit per-request limit such as
-              <code>X-OIN-Max-Credits: 2</code>. Test credits have no cash
-              value. The
-              <a
-                href="https://github.com/mesutpiskin/oin-node/tree/main/gateway"
-                >sandbox walkthrough</a
-              >
-              covers signed invoice events, duplicate delivery and persistent
-              SQLite accounting. No live payment processor, payout service or
-              public relay is active.
-            </p>
-          </section>
           <section id="vision">
-            <div class="eyebrow">Project / 14</div>
+            <div class="eyebrow">Project / 13</div>
             <h2>Vision &amp; mission</h2>
             <p><a href="#network-flow">Watch the request flow ↑</a></p>
             <h3 id="access">Make inference more accessible</h3>
@@ -1053,10 +953,10 @@ python3 gateway/manage.py --port 8787 remove studio</code></pre>
             </p>
             <h3 id="future">Where we want to go</h3>
             <p>
-              In the future, volunteers and paid providers could offer capacity
-              to researchers, students and community projects. The local gateway
-              demonstrates routing and metering. A hosted network with real
-              payments remains future work.
+              OIN Node will stay usable on its own. Once a model is on disk,
+              you can chat offline without an account. You decide when to
+              start sharing, which app receives the session token and when
+              to close the connection.
             </p>
             <a
               class="primary"

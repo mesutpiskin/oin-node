@@ -545,13 +545,6 @@ figcaption {
   fill: none;
   stroke-dasharray: 6 5;
 }
-.flow .idle {
-  opacity: 0.32;
-}
-.flow[data-mode="direct"] .planned,
-.flow[data-mode="planned"] .direct {
-  display: none;
-}
 .flow figcaption,
 .modes {
   display: flex;
